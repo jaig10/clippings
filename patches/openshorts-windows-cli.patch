@@ -1,0 +1,886 @@
+diff --git a/llm_backend.py b/llm_backend.py
+index 4ba16da1888284b040e04d8a07d8168e371912f3..5c6ff84aef35da2ef5eee3af297c8278987a719b 100644
+--- a/llm_backend.py
++++ b/llm_backend.py
+@@ -25,6 +25,7 @@ from __future__ import annotations
+ 
+ import json
+ import os
++import time
+ from typing import Optional, Tuple, Type
+ 
+ import httpx
+@@ -99,7 +100,8 @@ def _is_format_rejection(resp: httpx.Response) -> bool:
+         or "format" in body
+ 
+ 
+-def generate_json(prompt: str, schema: Type[BaseModel], model: Optional[str] = None,
++def generate_json(prompt: str, schema: Type[BaseModel], model: Optional[str] = None, *,
++                  stage: Optional[str] = None
+                   ) -> Tuple[dict, Optional[dict]]:
+     """One chat completion that must come back as JSON matching ``schema``.
+ 
+@@ -117,13 +119,27 @@ def generate_json(prompt: str, schema: Type[BaseModel], model: Optional[str] = N
+         {"role": "user", "content": prompt},
+     ]
+     last_rejection: Optional[str] = None
+-    with _client() as client:
+-        for fmt in _response_formats(schema):
++    formats = _response_formats(schema)
++    started = time.monotonic()
++    if stage:
++        max_tokens, read_timeout = {"score": (192, 75), "detail": (448, 120)}[stage]
++        client_context = httpx.Client(timeout=httpx.Timeout(read_timeout, connect=5.0),
++                                      trust_env=False)
++        # A qualified local provider supports JSON schema. A format downgrade
++        # or a retry would consume an unbudgeted second request.
++        formats = (next(formats),)
++        print(f"WIN_MODEL_START {stage} cap={max_tokens} read_timeout={read_timeout}", flush=True)
++    else:
++        client_context = _client()
++    with client_context as client:
++        for fmt in formats:
+             body = {"model": model, "messages": messages, "temperature": 0.2, "stream": False}
++            if stage:
++                body.update(max_tokens=max_tokens, temperature=0.1, seed=42)
+             if fmt is not None:
+                 body["response_format"] = fmt
+             resp = client.post(url, json=body, headers=_headers())
+-            if fmt is not None and _is_format_rejection(resp):
++            if not stage and fmt is not None and _is_format_rejection(resp):
+                 # The server does not know this response_format flavour; the
+                 # next loop iteration asks for a looser one.
+                 last_rejection = resp.text[:200]
+@@ -138,6 +154,14 @@ def generate_json(prompt: str, schema: Type[BaseModel], model: Optional[str] = N
+                 f"LLM server rejected every response_format variant: {last_rejection}")
+ 
+     choices = data.get("choices") or []
++    usage = data.get("usage") or {}
++    if stage:
++        finish = choices[0].get("finish_reason") if choices else None
++        print(f"WIN_MODEL_END {stage} seconds={time.monotonic() - started:.2f} "
++              f"prompt_tokens={usage.get('prompt_tokens')} "
++              f"completion_tokens={usage.get('completion_tokens')} finish={finish}", flush=True)
++        if finish != "stop":
++            raise ValueError(f"{stage} completion did not finish normally: {finish}")
+     text = ""
+     if choices:
+         msg = choices[0].get("message") or {}
+@@ -150,7 +174,6 @@ def generate_json(prompt: str, schema: Type[BaseModel], model: Optional[str] = N
+     # (retried by the caller) instead of deep inside the clip pipeline.
+     validated = schema.model_validate(parsed).model_dump()
+ 
+-    usage = data.get("usage") or {}
+     cost = {
+         "input_tokens": int(usage.get("prompt_tokens") or 0),
+         "output_tokens": int(usage.get("completion_tokens") or 0),
+diff --git a/main.py b/main.py
+index 72b3af86d0848f0b49e1457910bb08d1d776e76e..991ec5e2e7406dd037b93ac79b7e711b382d9847 100644
+--- a/main.py
++++ b/main.py
+@@ -39,8 +39,8 @@ import gemini_worker
+ import hook_grounding
+ import layout_picker
+ import llm_backend
+-import yt_account
+ import twitch_signals
++import windows_cli_model
+ from clip_selection import (build_transcript_windows, clip_count_targets,
+                             clip_duration_bounds, dedupe_overlapping,
+                             detail_plan, vision_targets,
+@@ -1449,6 +1449,8 @@ def _download_youtube_video(url, output_dir=".", on_audio=None, allow_paid=True,
+     and ``route_out`` (a dict) receives the route summary so the caller can
+     record paid bytes in the proxy ledger.
+     """
++    import yt_account
++
+     # SSRF guard: block non-http(s) schemes and private/loopback/metadata hosts
+     # before handing the URL to yt-dlp.
+     from security_utils import assert_public_url
+@@ -3106,9 +3108,14 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
+                 windows_json=json.dumps(_payload(ws), ensure_ascii=False))
+ 
+         for batch in score_batches(windows, SCORE_BATCH):
+-            scored.extend(_run_stage_split(
+-                client, model_name, batch, _score_prompt,
+-                gemini_worker.ScoreResponse, "windows", costs, "score"))
++            if windows_cli_model.enabled():
++                scores, usage = windows_cli_model.select("score", _payload(batch), model_name)
++                scored.extend(scores)
++                costs.append(usage)
++            else:
++                scored.extend(_run_stage_split(
++                    client, model_name, batch, _score_prompt,
++                    gemini_worker.ScoreResponse, "windows", costs, "score"))
+ 
+         # Shortlist the top windows; scale with duration so long videos surface
+         # more candidates without exploding the detail call.
+@@ -3149,9 +3156,15 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
+ 
+         shorts = []
+         for group, (lo, hi) in zip(groups, bands):
+-            shorts.extend(_run_stage_split(client, model_name, group,
+-                                           _detail_prompt_for(lo, hi),
+-                                           gemini_worker.DetailResponse, "shorts", costs, "detail"))
++            if windows_cli_model.enabled():
++                picks, usage = windows_cli_model.select("detail", _payload(group), model_name,
++                                                         minimum=min_secs, maximum=max_secs)
++                shorts.extend(picks)
++                costs.append(usage)
++            else:
++                shorts.extend(_run_stage_split(client, model_name, group,
++                                               _detail_prompt_for(lo, hi),
++                                               gemini_worker.DetailResponse, "shorts", costs, "detail"))
+         if len(groups) > 1:
+             shorts.sort(key=lambda s: float(s.get("start") or 0))
+ 
+@@ -3161,7 +3174,7 @@ def get_viral_clips(transcript_result, video_duration, viewer_clips=None):
+         # already the best-scoring ones in the video — so they get one more
+         # call for the missing clips. It may still come back empty, which is
+         # the honest answer for material that does not hold more.
+-        if len(shorts) < min_clips:
++        if not windows_cli_model.enabled() and len(shorts) < min_clips:
+             used = {str(s.get("source_window_id") or "") for s in shorts}
+             spare = [w for w in shortlist if w["id"] not in used]
+             if spare:
+@@ -3524,7 +3537,12 @@ if __name__ == '__main__':
+     def _report_job_cpu():
+         """CPU time of the whole job (this process + every ffmpeg it waited
+         for) for app.py's log, to compare pipeline versions per job."""
+-        import resource
++        nvenc_wait_s, nvenc_waits = _nvenc_waits()
++        try:
++            import resource
++        except ImportError:
++            # The native launcher accounts for the entire Windows Job Object.
++            return
+         own = resource.getrusage(resource.RUSAGE_SELF)
+         kids = resource.getrusage(resource.RUSAGE_CHILDREN)
+         py_s = own.ru_utime + own.ru_stime
+@@ -3532,7 +3550,6 @@ if __name__ == '__main__':
+         # Where Parakeet ran (None: this job did not load it). A "cpu" here on
+         # a GPU host means the image shipped onnxruntime without CUDA.
+         asr = sys.modules.get("transcribe_backends")
+-        nvenc_wait_s, nvenc_waits = _nvenc_waits()
+         print("JOB_CPU " + json.dumps({
+             "wall_s": round(time.time() - script_start_time, 1),
+             "cpu_s": round(py_s + children_s, 1), "py_s": round(py_s, 1),
+@@ -3804,13 +3821,15 @@ if __name__ == '__main__':
+         # with the file falls back to transcribing normally rather than failing.
+         if args.transcript:
+             try:
+-                with open(args.transcript, 'r') as f:
++                with open(args.transcript, 'r', encoding='utf-8-sig') as f:
+                     transcript = json.load(f)
+                 if not transcript.get('segments'):
+                     raise ValueError("transcript has no segments")
+                 print(f"⏩ Reusing precomputed transcript "
+                       f"({len(transcript['segments'])} segments) — skipping transcription.")
+             except Exception as e:
++                if windows_cli_model.enabled():
++                    raise ValueError("the supplied transcript could not be read") from e
+                 print(f"⚠️ Could not use precomputed transcript ({e}) — transcribing normally.")
+                 transcript = None
+         early_state = globals().get("early")
+@@ -3841,7 +3860,10 @@ if __name__ == '__main__':
+                 save_transcript_checkpoint(output_dir, transcript, input_video, duration)
+         if transcript is None:
+             try:
++                asr_started = time.monotonic()
+                 transcript = transcribe_video(input_video)
++                if windows_cli_model.enabled():
++                    print(f"WIN_ASR_END seconds={time.monotonic() - asr_started:.2f}", flush=True)
+                 save_transcript_checkpoint(output_dir, transcript, input_video, duration)
+             except NoAudioError as e:
+                 print(f"🔇 {e} — switching to visual analysis.")
+@@ -3868,6 +3890,8 @@ if __name__ == '__main__':
+         elif transcript is not None:
+             clips_data = get_viral_clips(transcript, duration, viewer_clips=viewer_clips)
+         else:
++            if windows_cli_model.enabled():
++                raise RuntimeError("the Windows CPU CLI requires a usable speech transcript")
+             clips_data = get_visual_clips(input_video, duration, viewer_clips=viewer_clips)
+ 
+         if not clips_data or 'shorts' not in clips_data:
+@@ -3942,6 +3966,8 @@ if __name__ == '__main__':
+             # 5. Process clips in parallel: each worker cuts + renders one
+             # clip. Renders are mostly ffmpeg subprocesses (parallelize well);
+             # detector inference is serialized internally via DETECT_LOCK.
++            render_started = time.monotonic()
++            delivered = set()
+             def _process_one_clip(i, clip):
+                 if clip.get('pro_before'):
+                     # A retry of a clip whose first attempt got as far as pro
+@@ -4037,6 +4063,7 @@ if __name__ == '__main__':
+                         # hook, captions) so the file is complete when it is
+                         # announced, never one that ffmpeg is still writing.
+                         print(f"CLIP_READY {i} {os.path.basename(served)}")
++                        delivered.add(i)
+                     return success
+                 finally:
+                     if os.path.exists(clip_temp_path):
+@@ -4082,6 +4109,12 @@ if __name__ == '__main__':
+                 except Exception as e:
+                     print(f"   ❌ Clip {i+1} failed again: {type(e).__name__}: {e}")
+ 
++            if windows_cli_model.enabled():
++                print(f"WIN_RENDER_END seconds={time.monotonic() - render_started:.2f} "
++                      f"delivered={len(delivered)}", flush=True)
++                if not delivered:
++                    raise RuntimeError("no clip completed rendering")
++
+             # Persist per-clip render results added by the workers (auto_hook)
+             # so the editor can see what is already burned into each clip.
+             if any('auto_hook' in c or 'hook_grounding' in c or 'pro_suggested' in c
+diff --git a/tests/test_windows_asr_slot.py b/tests/test_windows_asr_slot.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..67658941803fb8f1ed366d9d03550e48488ebf24
+--- /dev/null
++++ b/tests/test_windows_asr_slot.py
+@@ -0,0 +1,100 @@
++"""Cross-process tests for the native ASR slot. Run with the OpenShorts venv."""
++from pathlib import Path
++import os
++import queue
++import signal
++import subprocess
++import sys
++import tempfile
++import threading
++import unittest
++
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++from transcribe_backends import host_asr_slot
++
++
++CONTENDER = """
++from transcribe_backends import host_asr_slot
++import os, sys
++print(f"starting {os.getpid()}", flush=True)
++with host_asr_slot(slots=1, lock_dir=sys.argv[1], timeout=4, poll=0.03):
++    print("held", flush=True)
++    sys.stdin.readline()
++"""
++
++
++@unittest.skipUnless(os.name == "nt", "native Windows ASR locking")
++class ASRSlotTest(unittest.TestCase):
++    def setUp(self):
++        work = tempfile.TemporaryDirectory()
++        self.addCleanup(work.cleanup)
++        self.directory = work.name
++
++    def contender(self):
++        child = subprocess.Popen([sys.executable, "-c", CONTENDER, self.directory],
++                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
++                                 encoding="utf-8", cwd=ROOT,
++                                 env={**os.environ, "PYTHONUTF8": "1"})
++        messages = queue.Queue()
++
++        def read():
++            try:
++                for line in child.stdout:
++                    if line.startswith(("starting ", "held")):
++                        messages.put(line.rstrip())
++            finally:
++                messages.put(None)
++
++        thread = threading.Thread(target=read, daemon=True)
++        thread.start()
++        announcement = messages.get(timeout=6)
++        self.assertTrue(announcement and announcement.startswith("starting "))
++        pid = int(announcement.split()[1])
++        self.addCleanup(self.stop, child, pid)
++        return child, messages, pid
++
++    @staticmethod
++    def stop(child, pid):
++        if child.poll() is None:
++            os.kill(pid, signal.SIGTERM)
++        child.wait(timeout=6)
++        child.stdin.close()
++        child.stdout.close()
++
++    def slot(self, deadline=3):
++        return host_asr_slot(slots=1, lock_dir=self.directory, timeout=deadline, poll=0.03)
++
++    def test_cross_process_contention_and_crash_release(self):
++        holder, messages, pid = self.contender()
++        self.assertEqual(messages.get(timeout=6), "held")
++        with self.assertRaises(TimeoutError):
++            with self.slot(deadline=0):
++                self.fail("a second process acquired a held slot")
++        os.kill(pid, signal.SIGTERM)
++        holder.wait(timeout=6)
++        with self.slot():
++            pass
++        self.assertTrue((Path(self.directory) / ".asr-gpu-0.lock").is_file())
++
++    def test_waiter_acquires_after_explicit_unlock(self):
++        with self.slot():
++            waiter, messages, _ = self.contender()
++            with self.assertRaises(queue.Empty):
++                messages.get(timeout=0.25)
++        self.assertEqual(messages.get(timeout=6), "held")
++        waiter.stdin.write("\n")
++        waiter.stdin.flush()
++        self.assertEqual(waiter.wait(timeout=6), 0)
++
++    def test_filesystem_error_does_not_disable_locking(self):
++        bad_directory = Path(self.directory) / "regular-file"
++        bad_directory.touch()
++        with self.assertRaises(OSError):
++            with host_asr_slot(slots=1, lock_dir=bad_directory, timeout=0):
++                self.fail("invalid lock directory bypassed the lock")
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/transcribe_backends.py b/transcribe_backends.py
+index 79196a0613d0b05c67143fde5ac73015dd72a376..f21f3150b4d2d0a130906dcd64eff68c350a4b3d 100644
+--- a/transcribe_backends.py
++++ b/transcribe_backends.py
+@@ -25,6 +25,7 @@ supported European languages (e.g. Japanese/Chinese/Arabic uploads).
+ GPU whisper in turn falls back to CPU whisper on CUDA errors (VRAM is shared
+ with other models on the host, so loads can OOM under load).
+ """
++import contextlib
+ import os
+ import re
+ import subprocess
+@@ -127,11 +128,16 @@ class host_asr_slot:
+     def __enter__(self):
+         if self.slots <= 0:
+             return self
+-        try:
+-            import fcntl
++        windows = os.name == "nt"
++        if windows:
++            from windows_asr_lock import try_lock_asr_slot
+             os.makedirs(self.lock_dir, exist_ok=True)
+-        except Exception:
+-            return self
++        else:
++            try:
++                import fcntl
++                os.makedirs(self.lock_dir, exist_ok=True)
++            except Exception:
++                return self
+         announced = False
+         started = time.monotonic()
+         while True:
+@@ -140,14 +146,24 @@ class host_asr_slot:
+                 try:
+                     fh = open(path, "a+")
+                 except OSError:
++                    if windows:
++                        raise
+                     return self
+                 try:
+-                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                    if windows:
++                        if not try_lock_asr_slot(fh):
++                            fh.close()
++                            continue
++                    else:
++                        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                except OSError:
++                    fh.close()
++                    if windows:
++                        raise
++                else:
+                     self._fh = fh
+                     ASR_WAIT["s"] += time.monotonic() - started
+                     return self
+-                except OSError:
+-                    fh.close()
+             if self.timeout is not None and time.monotonic() - started >= self.timeout:
+                 ASR_WAIT["s"] += time.monotonic() - started
+                 raise TimeoutError("no free transcription slot")
+@@ -159,13 +175,17 @@ class host_asr_slot:
+     def release(self):
+         """Give the slot back (idempotent; ``__exit__`` calls it too)."""
+         if self._fh is not None:
++            fh, self._fh = self._fh, None
+             try:
+-                import fcntl
+-                fcntl.flock(self._fh, fcntl.LOCK_UN)
+-            except Exception:
+-                pass
+-            self._fh.close()
+-            self._fh = None
++                if os.name == "nt":
++                    from windows_asr_lock import unlock_asr_slot
++                    unlock_asr_slot(fh)
++                else:
++                    import fcntl
++                    with contextlib.suppress(OSError):
++                        fcntl.flock(fh, fcntl.LOCK_UN)
++            finally:
++                fh.close()
+ 
+     def __exit__(self, *exc):
+         self.release()
+diff --git a/windows_asr_lock.py b/windows_asr_lock.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8da76355c20582269e8ecad440695b9996fb917
+--- /dev/null
++++ b/windows_asr_lock.py
+@@ -0,0 +1,45 @@
++"""Native exclusive byte-range lock for the Windows ASR slot sidecars."""
++import ctypes
++from ctypes import wintypes
++import msvcrt
++
++
++class Overlapped(ctypes.Structure):
++    _fields_ = [
++        ("internal", ctypes.c_size_t),
++        ("internal_high", ctypes.c_size_t),
++        ("offset", wintypes.DWORD),
++        ("offset_high", wintypes.DWORD),
++        ("event", wintypes.HANDLE),
++    ]
++
++
++_kernel = ctypes.WinDLL("kernel32", use_last_error=True)
++_range = ctypes.POINTER(Overlapped)
++_lock = _kernel.LockFileEx
++_lock.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
++                  wintypes.DWORD, wintypes.DWORD, _range]
++_lock.restype = wintypes.BOOL
++_unlock = _kernel.UnlockFileEx
++_unlock.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, _range]
++_unlock.restype = wintypes.BOOL
++
++
++def try_lock_asr_slot(file):
++    # The lock sidecar has no data. Byte zero may be past the end of the file.
++    handle = msvcrt.get_osfhandle(file.fileno())
++    lockfile_exclusive_lock = 2
++    lockfile_fail_immediately = 1
++    if _lock(handle, lockfile_exclusive_lock | lockfile_fail_immediately, 0, 1, 0,
++             ctypes.byref(Overlapped())):
++        return True
++    error = ctypes.get_last_error()
++    if error == 33:  # ERROR_LOCK_VIOLATION
++        return False
++    raise ctypes.WinError(error)
++
++
++def unlock_asr_slot(file):
++    handle = msvcrt.get_osfhandle(file.fileno())
++    if not _unlock(handle, 0, 1, 0, ctypes.byref(Overlapped())):
++        raise ctypes.WinError(ctypes.get_last_error())
+diff --git a/windows_cli.py b/windows_cli.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b5adbc93b92bae4dcb429eacfa3ad51cf65cd04d
+--- /dev/null
++++ b/windows_cli.py
+@@ -0,0 +1,209 @@
++"""Run the native CPU local-MP4 profile with a private llama.cpp server."""
++import argparse
++import json
++import os
++from pathlib import Path
++import queue
++import secrets
++import shutil
++import signal
++import socket
++import subprocess
++import sys
++import threading
++import time
++
++ROOT = Path(__file__).resolve().parent
++START_TOKEN = "job-assigned"
++BOOTSTRAP_PREFIX = "WIN_BOOTSTRAP_PID "
++
++
++def event(name, **fields):
++    print(f"{name} {json.dumps(fields, ensure_ascii=True)}", flush=True)
++
++
++def parse_args():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("-i", "--input", required=True, type=Path)
++    parser.add_argument("-o", "--output", required=True, type=Path)
++    parser.add_argument("--transcript", type=Path)
++    parser.add_argument("--llama-server", required=True, type=Path)
++    parser.add_argument("--model", required=True, type=Path)
++    parser.add_argument("--yolo-model", required=True, type=Path)
++    parser.add_argument("--whisper-model", type=Path,
++                        help="Existing faster-whisper model directory. Required without --transcript.")
++    parser.add_argument("--asr-lock-dir", type=Path, default=ROOT / "output")
++    parser.add_argument("--cancel-file", type=Path)
++    parser.add_argument("--port", type=int, default=18034)
++    parser.add_argument("--timeout", type=int, default=420, help="Overall wall deadline in seconds.")
++    args = parser.parse_args()
++    for field in ("input", "output", "transcript", "llama_server", "model", "yolo_model",
++                  "whisper_model", "asr_lock_dir", "cancel_file"):
++        value = getattr(args, field)
++        if value is not None:
++            setattr(args, field, value.resolve())
++    if args.input.suffix.lower() != ".mp4":
++        parser.error("this profile accepts a local MP4")
++    for item in (args.input, args.llama_server, args.model, args.yolo_model, args.transcript):
++        if item is not None and not item.is_file():
++            parser.error(f"file does not exist: {item}")
++    if args.transcript is None and (args.whisper_model is None or not args.whisper_model.is_dir()):
++        parser.error("local ASR requires --whisper-model pointing to an existing model directory")
++    if args.cancel_file and args.cancel_file.exists():
++        parser.error("the cancellation marker already exists")
++    if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
++        parser.error("ffmpeg and ffprobe must be on PATH")
++    if not 1 <= args.port <= 65535 or args.timeout <= 0:
++        parser.error("port and timeout must be positive, and port must be at most 65535")
++    return args
++
++
++def run_inside_job(args):
++    # The parent attaches this launcher before allowing it to start children.
++    print(f"{BOOTSTRAP_PREFIX}{os.getpid()}", flush=True)
++    if sys.stdin.readline().strip() != START_TOKEN:
++        raise RuntimeError("launch gate closed before process ownership was established")
++    import httpx
++
++    args.output.mkdir(parents=True, exist_ok=True)
++    if any(args.output.iterdir()):
++        raise ValueError("output directory must be empty for an isolated run")
++    with socket.socket() as probe:
++        probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
++        probe.bind(("127.0.0.1", args.port))
++    base_url = f"http://127.0.0.1:{args.port}"
++    key = secrets.token_urlsafe(24)
++    headers = {"Authorization": f"Bearer {key}"}
++    engine_env = os.environ.copy()
++    # Prevent a developer .env or inherited cloud configuration from changing
++    # the input, provider, hardware or optional rendering path of this profile.
++    for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):
++        engine_env.pop(name, None)
++    engine_env.update({
++        "OPENSHORTS_WINDOWS_CLI": "1", "PYTHON_DOTENV_DISABLED": "1",
++        "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
++        "LLM_PROVIDER": "openai", "LLM_BASE_URL": base_url + "/v1",
++        "LLM_MODEL": "openshorts-local", "LLM_API_KEY": key,
++        "CUDA_VISIBLE_DEVICES": "-1", "GPU_RENDER": "0", "FFMPEG_ENCODER": "x264",
++        "OPENCV_FFMPEG_THREADS": "2", "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2",
++        "CLIP_TARGET_MIN": "1", "CLIP_TARGET_MAX": "1", "CLIP_WORKERS": "1",
++        "CLIP_MIN_SECONDS": "15", "CLIP_MAX_SECONDS": "42", "AUTO_LAYOUT": "0",
++        "AUTO_CAPTIONS": "0", "AUTO_HOOK": "0", "WATERMARK": "0", "PRO_MODE": "off",
++        "TRANSCRIBE_BACKEND": "whisper", "WHISPER_DEVICE": "cpu", "WHISPER_COMPUTE": "int8",
++        "WHISPER_CPU_THREADS": "2", "ASR_HOST_SLOTS": "1", "ASR_LOCK_DIR": str(args.asr_lock_dir),
++        "YOLO_MODEL_PATH": str(args.yolo_model), "YOLO_CONFIG_DIR": str(args.output),
++        "SOURCE_CACHE_DIR": "", "HF_HUB_OFFLINE": "1",
++    })
++    ephemeral = args.output / "tmp"
++    ephemeral.mkdir()
++    engine_env.update(TEMP=str(ephemeral), TMP=str(ephemeral))
++    if args.whisper_model:
++        engine_env["WHISPER_MODEL"] = str(args.whisper_model)
++    command = [str(args.llama_server), "--host", "127.0.0.1", "--port", str(args.port),
++               "--model", str(args.model), "--alias", "openshorts-local", "-c", "4096",
++               "-t", "3", "-np", "1", "-ngl", "0", "--api-key", key]
++    with (args.output / "llama-server.log").open("wb") as log:
++        started = time.monotonic()
++        server = subprocess.Popen(command, cwd=args.llama_server.parent, stdout=log,
++                                  stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
++                                  creationflags=subprocess.CREATE_NO_WINDOW)
++        try:
++            deadline = started + 35
++            with httpx.Client(timeout=2, trust_env=False, headers=headers) as client:
++                while server.poll() is None and time.monotonic() < deadline:
++                    try:
++                        if client.get(base_url + "/v1/models").is_success:
++                            break
++                    except httpx.TransportError:
++                        pass
++                    time.sleep(0.25)
++                else:
++                    raise RuntimeError(f"local model did not become ready, exit={server.poll()}")
++            event("WIN_PROVIDER_READY", pid=server.pid, seconds=round(time.monotonic() - started, 2))
++            command = [sys.executable, str(ROOT / "main.py"), "-i", str(args.input),
++                       "-o", str(args.output), "--format", "vertical"]
++            if args.transcript:
++                command.extend(["--transcript", str(args.transcript)])
++            return subprocess.call(command, cwd=ROOT, env=engine_env, stdin=subprocess.DEVNULL,
++                                   creationflags=subprocess.CREATE_NO_WINDOW)
++        finally:
++            if server.poll() is None:
++                server.terminate()
++            server.wait(timeout=10)
++
++
++def supervise(args):
++    from windows_job import Job
++
++    stopping = False
++
++    def stop(_signal, _frame):
++        nonlocal stopping
++        stopping = True
++
++    signal.signal(signal.SIGINT, stop)
++    signal.signal(signal.SIGBREAK, stop)
++    started = time.monotonic()
++    with Job() as job:
++        # Avoid a spawn/assignment race by requiring a stdin token before the
++        # bootstrap can launch the model or OpenShorts. The virtualenv exe
++        # may have spawned the real Python before the parent could attach it.
++        child = subprocess.Popen([sys.executable, __file__, "--inside-job", *sys.argv[1:]],
++                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
++                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
++                                 env={**os.environ, "PYTHONUTF8": "1"},
++                                 creationflags=subprocess.CREATE_NO_WINDOW)
++        handshake = queue.Queue(maxsize=1)
++
++        def relay_output():
++            with child.stdout:
++                handshake.put(child.stdout.readline().strip())
++                for line in child.stdout:
++                    print(line, end="", flush=True)
++
++        relay = threading.Thread(target=relay_output, daemon=True)
++        relay.start()
++        try:
++            try:
++                job.assign(child.pid)
++            except OSError:
++                child.terminate()
++                raise
++            token_sent = False
++            while child.poll() is None:
++                if stopping or (args.cancel_file and args.cancel_file.exists()):
++                    event("WIN_CANCEL", reason="requested")
++                    return 130
++                if time.monotonic() - started >= args.timeout:
++                    event("WIN_CANCEL", reason="overall deadline")
++                    return 124
++                if token_sent:
++                    time.sleep(0.1)
++                    continue
++                try:
++                    announcement = handshake.get(timeout=0.1)
++                except queue.Empty:
++                    continue
++                if not announcement.startswith(BOOTSTRAP_PREFIX):
++                    raise RuntimeError(f"unexpected bootstrap output: {announcement}")
++                bootstrap_pid = int(announcement[len(BOOTSTRAP_PREFIX):])
++                job.assign(bootstrap_pid)
++                with child.stdin:
++                    child.stdin.write(START_TOKEN + "\n")
++                token_sent = True
++            return child.returncode
++        finally:
++            child.stdin.close()
++            stats = job.finish()
++            child.wait(timeout=10)
++            relay.join(timeout=5)
++            event("WIN_JOB_END", elapsed_seconds=round(time.monotonic() - started, 2), **stats)
++
++
++if __name__ == "__main__":
++    if os.name != "nt":
++        sys.exit("This launcher requires native Windows.")
++    if sys.argv[1:2] == ["--inside-job"]:
++        del sys.argv[1]
++        sys.exit(run_inside_job(parse_args()))
++    sys.exit(supervise(parse_args()))
+diff --git a/windows_cli_model.py b/windows_cli_model.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..df5547ef2cce4effbaff189efb76bc232812d593
+--- /dev/null
++++ b/windows_cli_model.py
+@@ -0,0 +1,70 @@
++"""Bounded prompts for the small CPU model in the native Windows CLI."""
++import json
++import os
++
++from pydantic import BaseModel, Field
++
++import llm_backend
++
++
++class WindowScore(BaseModel):
++    id: str
++    score: int = Field(ge=0, le=100)
++
++
++class WindowScores(BaseModel):
++    windows: list[WindowScore]
++
++
++class ClipPick(BaseModel):
++    start: float
++    end: float
++    source_window_id: str
++    predicted_score: int = Field(ge=0, le=100)
++    title: str = Field(min_length=1, max_length=70)
++    hook: str = Field(min_length=1, max_length=80)
++
++
++class ClipPicks(BaseModel):
++    shorts: list[ClipPick]
++
++
++def select(stage, windows, model, minimum=15, maximum=42):
++    source = json.dumps(windows, ensure_ascii=False)
++    if stage == "score":
++        prompt = (
++            "Score each transcript window from 0 to 100 for a standalone short with a hook and payoff. "
++            "Copy IDs exactly. Return only {\"windows\":[{\"id\":\"ID\",\"score\":75}]} "
++            f"with one entry per window. Windows: {source}"
++        )
++        value, usage = llm_backend.generate_json(prompt, WindowScores, model=model, stage=stage)
++        scores = value["windows"]
++        if sorted(item["id"] for item in scores) != sorted(window["id"] for window in windows):
++            raise ValueError("score stage did not cover the supplied windows")
++        return scores, usage
++
++    prompt = (
++        "Pick exactly one engaging, coherent clip within one transcript window. "
++        f"Use absolute seconds, {minimum:g} to {maximum:g} seconds long. Copy the window ID exactly. "
++        "Write a short title (max 45 characters) and hook (max 55 characters). Return only "
++        '{"shorts":[{"start":0,"end":25,"source_window_id":"ID",'
++        f'"predicted_score":75,"title":"Short title","hook":"Opening hook"}}]}}. Windows: {source}'
++    )
++    value, usage = llm_backend.generate_json(prompt, ClipPicks, model=model, stage=stage)
++    if len(value["shorts"]) != 1:
++        raise ValueError("detail stage must return exactly one clip per request")
++    clip = value["shorts"][0]
++    window = next((w for w in windows if w["id"] == clip["source_window_id"]), None)
++    start, end = clip["start"], clip["end"]
++    if window is None or not (window["start"] <= start < end <= window["end"]
++                               and minimum <= end - start <= maximum):
++        raise ValueError(f"detail stage returned an invalid source span: {start:g}–{end:g}")
++    title = clip.pop("title")
++    hook = clip.pop("hook")
++    return [{**clip, "video_title_for_youtube_short": title, "viral_hook_text": hook,
++             "video_description_for_tiktok": "", "video_description_for_instagram": "",
++             "why": ""}], usage
++
++
++def enabled():
++    return os.name == "nt" and os.environ.get("OPENSHORTS_WINDOWS_CLI") == "1"
+diff --git a/windows_job.py b/windows_job.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a43c93ebea42959ba71d5aff13378aa6d308e81d
+--- /dev/null
++++ b/windows_job.py
+@@ -0,0 +1,113 @@
++"""One Win32 Job Object for a supervised CLI and its descendants."""
++import ctypes
++from ctypes import wintypes
++import time
++
++
++class BasicLimits(ctypes.Structure):
++    _fields_ = [
++        ("per_process", ctypes.c_longlong), ("per_job", ctypes.c_longlong),
++        ("flags", wintypes.DWORD), ("min_working_set", ctypes.c_size_t),
++        ("max_working_set", ctypes.c_size_t), ("active_process_limit", wintypes.DWORD),
++        ("affinity", ctypes.c_size_t), ("priority_class", wintypes.DWORD),
++        ("scheduling_class", wintypes.DWORD),
++    ]
++
++
++class ExtendedLimits(ctypes.Structure):
++    _fields_ = [
++        ("basic", BasicLimits), ("io", ctypes.c_ulonglong * 6),
++        ("process_memory_limit", ctypes.c_size_t), ("job_memory_limit", ctypes.c_size_t),
++        ("peak_process_memory", ctypes.c_size_t), ("peak_job_memory", ctypes.c_size_t),
++    ]
++
++
++class Accounting(ctypes.Structure):
++    _fields_ = [
++        ("user_time", ctypes.c_longlong), ("kernel_time", ctypes.c_longlong),
++        ("period_user_time", ctypes.c_longlong), ("period_kernel_time", ctypes.c_longlong),
++        ("page_faults", wintypes.DWORD), ("processes", wintypes.DWORD),
++        ("active", wintypes.DWORD), ("terminated", wintypes.DWORD),
++    ]
++
++
++_kernel = ctypes.WinDLL("kernel32", use_last_error=True)
++_handle, _pointer, _dword = wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD
++
++
++def _api(name, restype, *argtypes):
++    function = getattr(_kernel, name)
++    function.restype, function.argtypes = restype, argtypes
++    return function
++
++
++_create = _api("CreateJobObjectW", _handle, _pointer, wintypes.LPCWSTR)
++_set = _api("SetInformationJobObject", wintypes.BOOL, _handle, ctypes.c_int, _pointer, _dword)
++_query = _api("QueryInformationJobObject", wintypes.BOOL, _handle, ctypes.c_int, _pointer, _dword, _pointer)
++_open_process = _api("OpenProcess", _handle, _dword, wintypes.BOOL, _dword)
++_assign = _api("AssignProcessToJobObject", wintypes.BOOL, _handle, _handle)
++_in_job = _api("IsProcessInJob", wintypes.BOOL, _handle, _handle,
++               ctypes.POINTER(wintypes.BOOL))
++_terminate = _api("TerminateJobObject", wintypes.BOOL, _handle, wintypes.UINT)
++_close = _api("CloseHandle", wintypes.BOOL, _handle)
++_EXTENDED_LIMITS = 9
++_BASIC_ACCOUNTING = 1
++_KILL_ON_JOB_CLOSE = 0x2000
++_PROCESS_ASSIGN_ACCESS = 0x1101  # QUERY_LIMITED_INFORMATION | SET_QUOTA | TERMINATE
++
++
++def _check(result):
++    if not result:
++        raise ctypes.WinError(ctypes.get_last_error())
++    return result
++
++
++class Job:
++    def __enter__(self):
++        self.handle = _check(_create(None, None))
++        limits = ExtendedLimits()
++        limits.basic.flags = _KILL_ON_JOB_CLOSE
++        try:
++            _check(_set(self.handle, _EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)))
++        except OSError:
++            _close(self.handle)
++            raise
++        return self
++
++    def assign(self, pid):
++        child = _check(_open_process(_PROCESS_ASSIGN_ACCESS, False, pid))
++        try:
++            member = wintypes.BOOL()
++            _check(_in_job(child, self.handle, ctypes.byref(member)))
++            if not member.value:
++                _check(_assign(self.handle, child))
++        finally:
++            _close(child)
++
++    def _info(self, kind, info_type):
++        info = info_type()
++        _check(_query(self.handle, kind, ctypes.byref(info), ctypes.sizeof(info), None))
++        return info
++
++    def finish(self):
++        data = self._info(_BASIC_ACCOUNTING, Accounting)
++        if data.active:
++            _check(_terminate(self.handle, 130))
++            deadline = time.monotonic() + 10
++            while data.active and time.monotonic() < deadline:
++                time.sleep(0.05)
++                data = self._info(_BASIC_ACCOUNTING, Accounting)
++            if data.active:
++                raise RuntimeError("processes remain in the Windows Job Object")
++        memory = self._info(_EXTENDED_LIMITS, ExtendedLimits)
++        return {
++            "active_processes": data.active,
++            "total_processes": data.processes,
++            "cpu_user_seconds": round(data.user_time / 10_000_000, 2),
++            "cpu_kernel_seconds": round(data.kernel_time / 10_000_000, 2),
++            "peak_job_commit_mib": round(memory.peak_job_memory / 2**20, 1),
++            "peak_process_commit_mib": round(memory.peak_process_memory / 2**20, 1),
++        }
++
++    def __exit__(self, *_exc):
++        _close(self.handle)
