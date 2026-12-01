@@ -26,6 +26,9 @@ as_compose() { "${compose[@]}" "$@" 2>> "$evidence/compose-stderr.log"; }
 cleanup() {
   local status=$?
   set +e
+  if (( status != 0 )); then
+    printf 'Exit %s after stage: %s\n' "$status" "${smoke_stage:-setup}" > "$evidence/smoke-failure.txt"
+  fi
   as_compose ps -a > "$evidence/compose-ps-before-cleanup.txt"
   as_compose logs --no-color > "$evidence/compose.log"
   docker stats --no-stream --format '{{json .}}' > "$evidence/docker-stats-final.jsonl" 2>/dev/null
@@ -39,6 +42,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export OMP_NUM_THREADS=2
+smoke_stage=environment
 {
   git -C supoclip rev-parse HEAD
   uname -a
@@ -50,16 +54,20 @@ export OMP_NUM_THREADS=2
 } > "$evidence/environment.txt"
 as_compose config --services > "$evidence/compose-services.txt"
 SECONDS=0
+smoke_stage=dependency-start
 as_compose up -d postgres redis model
 as_compose exec -T model ollama pull qwen2.5:3b > "$evidence/model-pull.log" 2>&1 &
 model_pull=$!
+smoke_stage=backend-build
 if ! as_compose build backend worker > "$evidence/build.log"; then
   tail -n 55 "$evidence/build.log"
   exit 1
 fi
+smoke_stage=model-pull
 wait "$model_pull"
 docker image inspect ollama/ollama:latest --format '{{json .RepoDigests}}' > "$evidence/model-image.json"
 as_compose exec -T model ollama list > "$evidence/model-list.txt"
+smoke_stage=api-and-worker-readiness
 as_compose up -d --no-build --no-deps backend worker
 export SUPOCLIP_START_CLOCK="$(python3 -c 'import time; print(time.monotonic())')"
 for attempt in $(seq 1 90); do
@@ -70,9 +78,11 @@ curl -fsS http://127.0.0.1:8000/health/worker > "$evidence/health-worker.json"
 curl -fsS http://127.0.0.1:8000/health/db > "$evidence/health-db.json"
 curl -fsS http://127.0.0.1:8000/health/redis > "$evidence/health-redis.json"
 printf 'dependency_build_and_start_seconds=%s\n' "$SECONDS" | tee "$evidence/startup.txt"
+smoke_stage=create-local-test-identity
 as_compose exec -T postgres psql -v ON_ERROR_STOP=1 -U supoclip -d supoclip -c \
   "INSERT INTO users (id,name,email,\"emailVerified\",plan,is_admin) VALUES ('phase1c-local-review','Phase 1C','phase1c@example.invalid',true,'free',false);"
 docker stats --no-stream --format '{{json .}}' > "$evidence/docker-stats-idle.jsonl"
+smoke_stage=upload-process-and-retrieve
 python3 "$root/tools/phase1c/smoke.py" sample.mp4 "$evidence" &
 smoke=$!
 measured=$SECONDS
@@ -84,6 +94,7 @@ while kill -0 "$smoke" 2>/dev/null; do
   sleep 1
 done
 wait "$smoke"
+smoke_stage=media-validation
 ffprobe -v error -show_entries 'format=duration,size:stream=codec_type,codec_name,width,height,display_aspect_ratio' -of json "$evidence/clip.mp4" | tee "$evidence/ffprobe.json"
 python3 - "$evidence/ffprobe.json" <<'PY'
 import json, sys

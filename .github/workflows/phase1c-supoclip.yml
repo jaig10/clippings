@@ -16,8 +16,26 @@ jobs:
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
+      - name: Install runner media validation tools
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - name: Run SupoClip on Linux
         run: bash tools/phase1c/run.sh
+      - name: Publish compact results
+        if: always()
+        shell: bash
+        run: |
+          for file in startup.txt processing.json ffprobe.json clip.sha256 cleanup.log; do
+            if [ -s "evidence-phase1c/$file" ]; then
+              printf '::notice title=%s::%s\n' "$file" "$(tr '\n' ' ' < "evidence-phase1c/$file" | cut -c1-1600)"
+            fi
+          done
+          if [ -s evidence-phase1c/smoke-failure.txt ]; then
+            printf '::error title=SupoClip smoke::%s\n' "$(cat evidence-phase1c/smoke-failure.txt)"
+          fi
       - name: Preserve smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
