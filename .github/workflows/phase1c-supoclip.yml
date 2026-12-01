@@ -1,0 +1,27 @@
+name: Phase 1C SupoClip Linux smoke
+on:
+  push:
+    branches: [phase1c-supoclip-smoke]
+    paths:
+      - .github/workflows/phase1c-supoclip.yml
+      - tools/phase1c/**
+permissions:
+  contents: read
+concurrency:
+  group: phase1c-supoclip-smoke
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run SupoClip on Linux
+        run: bash tools/phase1c/run.sh
+      - name: Preserve smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1c-supoclip-linux
+          path: evidence-phase1c/
+          retention-days: 14
