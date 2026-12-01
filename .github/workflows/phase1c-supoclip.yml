@@ -9,19 +9,13 @@ permissions:
   contents: read
 concurrency:
   group: phase1c-supoclip-smoke
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
-      - name: Install runner media validation tools
-        run: |
-          if ! command -v ffmpeg || ! command -v ffprobe; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
       - name: Run SupoClip on Linux
         run: bash tools/phase1c/run.sh
       - name: Publish compact results

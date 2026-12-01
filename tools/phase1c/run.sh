@@ -50,7 +50,6 @@ smoke_stage=environment
   free -m
   df -h "$work"
   docker version
-  ffprobe -version | head -n 1
 } > "$evidence/environment.txt"
 as_compose config --services > "$evidence/compose-services.txt"
 SECONDS=0
@@ -77,6 +76,7 @@ done
 curl -fsS http://127.0.0.1:8000/health/worker > "$evidence/health-worker.json"
 curl -fsS http://127.0.0.1:8000/health/db > "$evidence/health-db.json"
 curl -fsS http://127.0.0.1:8000/health/redis > "$evidence/health-redis.json"
+as_compose exec -T backend ffprobe -version > "$evidence/ffprobe-version.txt"
 printf 'dependency_build_and_start_seconds=%s\n' "$SECONDS" | tee "$evidence/startup.txt"
 smoke_stage=create-local-test-identity
 as_compose exec -T postgres psql -v ON_ERROR_STOP=1 -U supoclip -d supoclip -c \
@@ -95,7 +95,9 @@ while kill -0 "$smoke" 2>/dev/null; do
 done
 wait "$smoke"
 smoke_stage=media-validation
-ffprobe -v error -show_entries 'format=duration,size:stream=codec_type,codec_name,width,height,display_aspect_ratio' -of json "$evidence/clip.mp4" | tee "$evidence/ffprobe.json"
+backend_container="$(as_compose ps -q backend)"
+docker cp "$evidence/clip.mp4" "$backend_container:/tmp/phase1c-retrieved-clip.mp4"
+as_compose exec -T backend ffprobe -v error -show_entries 'format=duration,size:stream=codec_type,codec_name,width,height,display_aspect_ratio' -of json /tmp/phase1c-retrieved-clip.mp4 | tee "$evidence/ffprobe.json"
 python3 - "$evidence/ffprobe.json" <<'PY'
 import json, sys
 data=json.load(open(sys.argv[1]))
@@ -103,6 +105,6 @@ assert float(data["format"]["duration"]) > 0
 assert any(s.get("codec_type") == "video" and s["height"] > s["width"] for s in data["streams"])
 assert any(s.get("codec_type") == "audio" for s in data["streams"])
 PY
-ffmpeg -nostdin -v error -xerror -i "$evidence/clip.mp4" -map 0:v:0 -map 0:a:0 -f null - > "$evidence/full-decode.log" 2>&1
+as_compose exec -T backend ffmpeg -nostdin -v error -xerror -i /tmp/phase1c-retrieved-clip.mp4 -map 0:v:0 -map 0:a:0 -f null - > "$evidence/full-decode.log" 2>&1
 echo 'Full FFmpeg decode exit: 0' | tee -a "$evidence/full-decode.log"
 sha256sum "$evidence/clip.mp4" | tee "$evidence/clip.sha256"
