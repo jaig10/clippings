@@ -1,6 +1,6 @@
 # Phase 1C — SupoClip Linux feasibility
 
-SupoClip completed one CPU-only local-MP4 job on Linux. The API returned an 18.333-second vertical clip, and full video and audio decode succeeded both in CI and on the Windows workstation. This closes the technical smoke-test gap across the three candidates. Independent acceptance of this run is pending. The LLD and application implementation remain on hold pending user approval.
+SupoClip completed one CPU-only local-MP4 job on Linux. The API returned an 18.333-second vertical clip, and full video and audio decode succeeded both in CI and on the Windows workstation. This closes the technical smoke-test gap across the three candidates. **Independent review outcome: ACCEPTED** at exact commit `38ac26454ce691b365bd24eb84fa65b111dc4c35` with the limitations documented below. The LLD and application implementation remain on hold pending explicit authorization.
 
 ## Environment and reproduction
 
@@ -44,6 +44,8 @@ Export SHA-256 `60a7257c33a9f6bfa940353ff2da0361f785b176d3ae02b58de706494ae4f119
 | Ollama | 201.86% | 2,416.64 |
 
 The resource values are independent maxima reported by Docker across idle, processing, and final snapshots. Docker CPU percentages can exceed 100%. These are sampled observations and do not establish required resources or continuous peaks. LLM token counts and per-stage ASR, scoring, and rendering timings were not measured by this harness.
+
+In the archived worker `compose.log` (`trace_id` `task-4e2214fe-115f-4235-9425-d5f775253e44`), initial transcript analysis completed with `qwen2.5:3b` (`AI analysis found 4 segments`, `AI analysis complete: 2 segments found`), whereas the subsequent clip edge-review refinement hit its 60-second time budget twice (`AI analysis exceeded the 60s time budget`; `Clip edge review failed (RuntimeError); keeping the resolved edges`; `Edge review: 0 of 2 clips moved`). The job continued and produced the exported clip via its fallback behavior; preserve this AI edge-review timeout as a documented limitation.
 
 The first CI attempt stopped at media validation because host `ffprobe` was missing. The next attempt moved validation toward a host package install and was superseded by the final run. The passing harness uses the FFmpeg and FFprobe binaries already installed in the backend image. [First run](https://github.com/jaig10/clippings/actions/runs/46712110984) · [Superseded run](https://github.com/jaig10/clippings/actions/runs/46712340840)
 

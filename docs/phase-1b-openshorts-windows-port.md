@@ -1,6 +1,6 @@
 # Phase 1B — OpenShorts native Windows CLI port
 
-**1 December 2026 · READY_FOR_REVIEW**
+**1 December 2026 · ACCEPTED**
 
 **Verdict:** Passed the defined native Windows CPU local-MP4 smoke test. Both a supplied transcript and fresh local ASR produced a readable vertical clip. Cancellation during live model inference and during a live FFmpeg child returned exit code 130 and emptied the process tree. Recommend accepting this narrow profile for the initial comparison after independent review.
 
@@ -102,4 +102,4 @@ An early external-transcript run rendered successfully and exposed a Windows `re
 - Cancellation is process-tree cleanup. An interrupted run can retain partial media, temporary files and logs in its isolated output directory. Accept clips from a successful run after validation and retry into an empty output directory.
 - The console handlers are wired for Ctrl+C and Ctrl+Break. The two recorded cancellation tests exercised the programmatic marker. Both normal runs and both interrupted runs had zero active job processes at exit.
 
-**Independent review requested.** Review the pinned patch, native lock semantics, real-video evidence and process-tree cleanup. SupoClip and main application implementation remain outside this milestone.
+**Independent review outcome: ACCEPTED** at exact commit `efef9bf7c08300c65957bada366b99cdd178a117` with the limitations documented above (real-video editorial quality, raw ZIP binary audit, keyboard Ctrl+C/Ctrl+Break signals, broader compatibility, and HTTP/remote/cloud integration remain outside this qualification). SupoClip was subsequently assessed in Phase 1C; main application and LLD work await explicit authorization.
