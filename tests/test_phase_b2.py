@@ -14,6 +14,7 @@ import time
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.database import Database
 from app.intake import Storage
@@ -159,9 +160,16 @@ def test_migrates_existing_phase_b_database_preserving_foreign_keys(tmp_path):
             session.execute(text("""
                 INSERT INTO sources (id,original_name,source_type,stored_path,sha256,size_bytes,duration_seconds,
                     width,height,has_video,has_audio,video_codec,category,status,created_at)
-                VALUES ('s2','yt.mp4','youtube','sources/s2/original.mp4',:h,100,1,80,48,1,0,'mpeg4','unknown','READY','2026-12-03')
+                VALUES ('s2','yt.mp4','youtube_download','sources/s2/original.mp4',:h,100,1,80,48,1,0,'mpeg4','unknown','READY','2026-12-03')
             """), {"h": "b" * 64})
             assert session.execute(text("PRAGMA integrity_check")).scalar_one() == "ok"
+        with pytest.raises(IntegrityError):
+            with db.write.begin() as session:
+                session.execute(text("""
+                    INSERT INTO sources (id,original_name,source_type,stored_path,sha256,size_bytes,duration_seconds,
+                        width,height,has_video,has_audio,video_codec,category,status,created_at)
+                    VALUES ('s3','old.mp4','youtube','sources/s3/original.mp4',:h,100,1,80,48,1,0,'mpeg4','unknown','READY','2026-12-03')
+                """), {"h": "c" * 64})
     finally:
         db.close()
 
@@ -233,8 +241,10 @@ def test_youtube_ingestion_queue_idempotency_and_dedup(b2_env):
     assert done["source_id"] is not None
 
     src = client.get(f"/api/v1/sources/{done['source_id']}").json()
-    assert src["source_type"] == "youtube" and src["sha256"] == expected_sha
+    assert src["source_type"] == "youtube_download" and src["sha256"] == expected_sha
     assert (settings.app.data_dir / "sources" / src["id"] / "original.mp4").is_file()
+    sidecar = json.loads((settings.app.data_dir / "sources" / src["id"] / "source.json").read_text(encoding="utf-8"))
+    assert sidecar["source_type"] == "youtube_download"
     ingest_dir = settings.app.data_dir / "ingestions" / first["id"]
     assert (ingest_dir / "logs/processes.jsonl").is_file()
     assert not (ingest_dir / "tmp").exists()
@@ -347,7 +357,7 @@ shutil.copyfile(r"{sample}", out_tpl.parent / f"{{vid}}.mp4")
         "storage": {"minimum_free_space_gib": 0},
         "media": {
             "ffmpeg_path": ffmpeg, "ffprobe_path": ffprobe,
-            "yt_dlp_path": yt_dlp, "yt_dlp_timeout_seconds": 0.4,
+            "yt_dlp_path": yt_dlp, "yt_dlp_timeout_seconds": 2.0,
         },
         "runtime": {
             "poll_seconds": 0.05, "runner_heartbeat_seconds": 0.2,
@@ -452,6 +462,7 @@ Runner(Database(storage.root / 'app.db'), storage).run()
     assert client.get(f"/api/v1/source-ingestions/{item1['id']}").json()["status"] == "RUNNING"
     sources_before = client.get("/api/v1/sources").json()
     assert len(sources_before) == 1 and sources_before[0]["sha256"] == expected_sha
+    assert sources_before[0]["source_type"] == "youtube_download"
     source_file = root / "sources" / sources_before[0]["id"] / "original.mp4"
     before_mtime = source_file.stat().st_mtime_ns
 
@@ -612,3 +623,73 @@ Runner(Database(storage.root / 'app.db'), storage).run()
         assert not (ingest_dir / "tmp").exists()
         assert journal.is_file() and '"event": "started"' in journal.read_text(encoding="utf-8")
         assert succeeded["status"] == "SUCCEEDED" and succeeded["source_id"] is not None
+        rec_src = client.get(f"/api/v1/sources/{succeeded['source_id']}").json()
+        assert rec_src["source_type"] == "youtube_download"
+
+
+def test_youtube_download_source_type_recovery_and_obsolete_receipt_rejection(b2_env, caplog):
+    client, settings, sample, tmp_path = b2_env
+    expected_sha = hashlib.sha256(sample.read_bytes()).hexdigest()
+    root = settings.app.data_dir
+    db = client.app.state.db
+
+    # Part 1: Crash after publication.json + file publication, BEFORE DB source registration -> recovers as youtube_download
+    item_ok = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/ytdlrecov01"}).json()
+    settings_file = tmp_path / "ytdl_recov_settings.json"
+    settings_file.write_text(settings.model_dump_json(), encoding="utf-8")
+    crash_proc = subprocess.run([sys.executable, "-c", """
+import os, sys
+from pathlib import Path
+from app.database import Database
+from app.intake import Storage
+from app.queue import Queue
+from app.runner import Runner
+from app.settings import Settings
+
+settings = Settings.model_validate_json(Path(sys.argv[1]).read_bytes())
+storage = Storage(settings)
+Queue.finalize_ingestion = lambda *args: os._exit(77)
+Runner(Database(storage.root / 'app.db'), storage).run()
+""", str(settings_file)], capture_output=True, text=True, timeout=25)
+    assert crash_proc.returncode == 77, crash_proc.stderr
+    assert client.get("/api/v1/sources").json() == []
+
+    def lease_expired():
+        with db.read() as session:
+            return row(session, "SELECT lease_expires_at FROM runner_lease")["lease_expires_at"] <= time.time()
+
+    poll(lease_expired)
+    with running(settings):
+        done_ok = wait_ingestion_terminal(client, item_ok["id"])
+    assert done_ok["status"] == "SUCCEEDED" and done_ok["source_id"] is not None
+    recovered_src = client.get(f"/api/v1/sources/{done_ok['source_id']}").json()
+    assert recovered_src["source_type"] == "youtube_download"
+    assert recovered_src["sha256"] == expected_sha
+
+    # Part 2: Receipt with obsolete source_type="youtube" is rejected cleanly by recovery
+    item_old = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/ytdloldrc02"}).json()
+    bad_dir = root / "ingestions" / item_old["id"]
+    bad_dir.mkdir(parents=True, exist_ok=True)
+    ok_receipt = json.loads((root / "ingestions" / item_ok["id"] / "publication.json").read_text(encoding="utf-8"))
+    bad_source_values = dict(ok_receipt["source_values"])
+    bad_source_values["source_type"] = "youtube"
+    (bad_dir / "publication.json").write_text(json.dumps({
+        "ingestion_id": item_old["id"],
+        "source_url": item_old["source_url"],
+        "source_values": bad_source_values,
+        "published_new_file": True,
+    }), encoding="utf-8")
+    with db.write.begin() as session:
+        session.execute(
+            text("UPDATE source_ingestions SET status='RUNNING', started_at='2026-12-03' WHERE id=:id"),
+            {"id": item_old["id"]},
+        )
+    caplog.clear()
+    with running(settings):
+        done_old = wait_ingestion_terminal(client, item_old["id"])
+    assert done_old["status"] == "INTERRUPTED" and done_old["source_id"] is None
+    assert any(
+        rec.message == "ingestion_publication_receipt_retained"
+        and getattr(rec, "fields", {}).get("reason") == "invalid_source_metadata"
+        for rec in caplog.records
+    )

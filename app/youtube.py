@@ -319,7 +319,9 @@ def read_ingestion_publication_receipt(root: Path, receipt_path: Path, ingestion
         raise ValueError("invalid_source_values")
     if str(UUID(sv["id"])) != sv["id"]:
         raise ValueError("invalid_source_id")
-    if sv["source_type"] not in {"upload", "local_file", "youtube"} or sv["status"] != "READY":
+    if sv["source_type"] not in {"upload", "local_file", "youtube_download"} or sv["status"] != "READY":
+        raise ValueError("invalid_source_metadata")
+    if receipt.published_new_file and sv["source_type"] != "youtube_download":
         raise ValueError("invalid_source_metadata")
     if not isinstance(sv["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", sv["sha256"]):
         raise ValueError("invalid_source_sha256")

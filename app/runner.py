@@ -370,7 +370,7 @@ class Runner:
                 metadata = parse_probe(probe_log.read_bytes())
                 self.guard_ingestion(ingestion_id)
                 source_values, needs_publish, final = prepare_source_publication(
-                    self.queue.db, stage, ingestion["category"], "youtube", ingestion["source_url"], metadata=metadata,
+                    self.queue.db, stage, ingestion["category"], "youtube_download", ingestion["source_url"], metadata=metadata,
                 )
                 write_ingestion_publication_receipt(base / "publication.json", ingestion, source_values, needs_publish)
                 sidecar = None

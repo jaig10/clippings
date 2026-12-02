@@ -6,12 +6,12 @@
 
 - Repository `jaig10/clippings`, branch `main`.
 - Accepted Phase B ancestor `3290413650e6ffd5d640780c85a51aca76a6e09c` (closure recorded at `c320dd6`).
-- Initial Phase B2 commit `cec92fb4f5f04389701cb5817d20b02e1a4c57e1`; P1/P2 remediation commit `58584d8ff5c2c385ec3c6dacb3d055aecde6656f` (plus this evidence update).
+- Initial Phase B2 commit `cec92fb4f5f04389701cb5817d20b02e1a4c57e1`; P1/P2 crash/child-cleanup commit `58584d8ff5c2c385ec3c6dacb3d055aecde6656f`; prior evidence `58a62a2f07eceea9ceb7a3f1c80062db6b99b16a`; `youtube_download` source_type contract closure in this revision.
 - No Phase C, D, E, or F engine adapter or evaluation work was started.
 
 ## Implemented behavior
 
-- **Migration & schema (`003_source_ingestions.sql`):** Rebuilds `sources` (with `PRAGMA foreign_keys=OFF` outside transaction and `PRAGMA foreign_key_check` before commit) so `source_type` permits `'youtube'`, and adds `source_ingestions` with durable status (`QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`, `INTERRUPTED`), canonical `source_url`, `youtube_video_id`, `category`, `temporary_path`, `source_id`, timestamps, lease fencing columns, idempotency key index, and active-URL uniqueness (`WHERE status IN ('QUEUED', 'RUNNING')`).
+- **Migration & schema (`003_source_ingestions.sql`):** Rebuilds `sources` (with `PRAGMA foreign_keys=OFF` outside transaction and `PRAGMA foreign_key_check` before commit) so `source_type` permits `'youtube_download'` (and rejects obsolete `'youtube'`), and adds `source_ingestions` with durable status (`QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`, `INTERRUPTED`), canonical `source_url`, `youtube_video_id`, `category`, `temporary_path`, `source_id`, timestamps, lease fencing columns, idempotency key index, and active-URL uniqueness (`WHERE status IN ('QUEUED', 'RUNNING')`).
 - **YouTube URL validation & ingestion API (`app/youtube.py`, `app/ingestion_api.py`, `app/main.py`):**
   - `POST /api/v1/sources/youtube` (`202 Accepted`) validates `https` scheme, allowed YouTube hosts (`youtube.com`, `www.youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtu.be`, `www.youtu.be`), and 11-character video ID (`/watch?v=`, `/shorts/`, `/live/`, `/embed/`, `youtu.be/<id>`), canonicalizing to `https://www.youtube.com/watch?v=<id>`.
   - Enforces `Idempotency-Key` replay / `409 IDEMPOTENCY_CONFLICT`, active duplicate protection (`409 ACTIVE_INGESTION_EXISTS`), and `503 MEDIA_TOOL_UNAVAILABLE` when `yt_dlp_path` is not configured.
@@ -27,7 +27,7 @@
 
 | Files | Purpose |
 | --- | --- |
-| `app/migrations/003_source_ingestions.sql`, `app/database.py` | Add `source_ingestions`, allow `'youtube'` in `sources.source_type`, and run migrations with `PRAGMA foreign_key_check`. |
+| `app/migrations/003_source_ingestions.sql`, `app/database.py` | Add `source_ingestions`, allow `'youtube_download'` in `sources.source_type`, and run migrations with `PRAGMA foreign_key_check`. |
 | `app/youtube.py`, `app/ingestion_api.py`, `app/main.py` | Validate/canonicalize YouTube URLs, verify configured `yt-dlp`, mount `/api/v1/sources/youtube` + `/api/v1/source-ingestions*`, and read/write `publication.json` receipts. |
 | `app/queue.py`, `app/runner.py`, `app/intake.py` | Share single-Runner FIFO claiming, atomic fenced `finalize_ingestion`, receipt recovery (`reconcile_ingestion_from_receipt`), `run_owned` supervision, and startup reconciliation. |
 | `app/settings.py`, `config/settings.example.yaml` | Add optional `yt_dlp_path`, `yt_dlp_timeout_seconds`, and `yt_dlp_socket_timeout_seconds` settings and env overrides. |
@@ -47,15 +47,15 @@ $env:CLIPPINGS_TEST_FFPROBE = 'D:/ai/phase1-clippings-20261201/ffmpeg-9.1-essent
 
 - `node --check app/ui/sources.js`: exited `0`.
 - `compileall -q app tests`: exited `0`.
-- `pytest`: **31 passed**, 0 failed in `65.29 s` (with 1 pre-existing Starlette `httpx` deprecation warning).
-- Covered Phase B2 behaviors: Phase B (`user_version=2`) to Phase B2 (`user_version=3`) migration preserving foreign keys; URL validation/canonicalization; `503` unconfigured `yt-dlp`; real `yt-dlp.exe --version` verification (`D:/ai/phase1-clippings-20261201/open-env/Scripts/yt-dlp.exe`); `202` queueing, idempotency replay/conflict, and active duplicate `409`; end-to-end download -> SHA-256 -> real FFprobe -> atomic source registration -> SHA-256 deduplication across distinct YouTube URLs; sequential single-Runner execution alongside a processing job; live mid-download cancellation and queued cancellation with Win32 Job Object `active_processes == 0`; timeout (`TIMEOUT`), signed URL redaction in stderr (`<redacted-media-url>`), P1 crash recovery after source registration & SHA-256 dedup + finalization cancellation race + corrupted receipt retention, and P2 hard-kill of a parent Runner with a live `yt-dlp` child (`active` -> `killed` -> `INTERRUPTED`, stale `tmp/` cleaned, `processes.jsonl` preserved, follow-up ingestion succeeded).
+- `pytest`: **32 passed**, 0 failed in `106.52 s` (with 1 pre-existing Starlette `httpx` deprecation warning).
+- Covered Phase B2 behaviors: Phase B (`user_version=2`) to Phase B2 (`user_version=3`) migration preserving foreign keys and enforcing `CHECK(source_type IN ('upload', 'local_file', 'youtube_download'))` (rejecting `'youtube'`); URL validation/canonicalization; `503` unconfigured `yt-dlp`; real `yt-dlp.exe --version` verification (`D:/ai/phase1-clippings-20261201/open-env/Scripts/yt-dlp.exe`); `202` queueing, idempotency replay/conflict, and active duplicate `409`; end-to-end download -> SHA-256 -> real FFprobe -> atomic source registration (`source_type="youtube_download"` in DB, API, and `source.json` sidecar) -> SHA-256 deduplication across distinct YouTube URLs; sequential single-Runner execution alongside a processing job; live mid-download cancellation and queued cancellation with Win32 Job Object `active_processes == 0`; timeout (`TIMEOUT`), signed URL redaction in stderr (`<redacted-media-url>`), P1 crash recovery after source registration & SHA-256 dedup + finalization cancellation race + pre-DB-registration receipt recovery persisting `youtube_download` + obsolete `source_type="youtube"` receipt rejection + corrupted receipt retention, and P2 hard-kill of a parent Runner with a live `yt-dlp` child (`active` -> `killed` -> `INTERRUPTED`, stale `tmp/` cleaned, `processes.jsonl` preserved, follow-up ingestion succeeded as `youtube_download`).
 
 ## Live multi-process runtime checks
 
 1. **Live API + Runner startup with real `yt-dlp.exe` (`127.0.0.1:18082`):**
    - `python -m app.operations start` launched separate API and Runner OS processes; `GET /api/v1/health` returned `{"status":"ok","database":"ok","schema_version":3}`; `GET /` rendered the YouTube form and ingestion status list; `POST /api/v1/sources/youtube` with disallowed host returned HTTP `422`; `python -m app.operations stop` exited `0`, `start` exited `0`, and removed the `operations/current` marker.
-2. **Live multi-process YouTube ingestion E2E (`127.0.0.1:18083`, re-verified after P1/P2 fixes):**
-   - With `app` and `app.runner` running as separate OS processes using a local `yt-dlp.cmd` wrapper serving a real FFmpeg-generated `2.0s` MP4 (`96x64` MPEG-4), `POST /api/v1/sources/youtube` returned `202`, the Runner completed `yt_dlp` and `ffprobe` stages (`processes.jsonl` confirmed `active_processes == 0` for both), registered `source_type="youtube"` with matching SHA-256 (`5179683050914f630be5a3e4aed62b89188e0afcc1563b1a87587688fd2b41c9`), cleaned `ingestions/<id>/tmp`, and `PRAGMA integrity_check` returned `ok`.
+2. **Live multi-process YouTube ingestion E2E (`127.0.0.1:18083`, re-verified after `youtube_download` contract fix):**
+   - With `app` and `app.runner` running as separate OS processes using a local `yt-dlp.cmd` wrapper serving a real FFmpeg-generated `2.0s` MP4 (`96x64` MPEG-4), `POST /api/v1/sources/youtube` returned `202`, the Runner completed `yt_dlp` and `ffprobe` stages (`processes.jsonl` confirmed `active_processes == 0` for both), registered `source_type="youtube_download"` with matching SHA-256 (`5179683050914f630be5a3e4aed62b89188e0afcc1563b1a87587688fd2b41c9`), cleaned `ingestions/<id>/tmp`, and `PRAGMA integrity_check` returned `ok`.
 
 ## Known limitations
 
