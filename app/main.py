@@ -15,10 +15,12 @@ from starlette.requests import ClientDisconnect
 
 from .database import Database
 from .diagnostics import IntakeError, configure_logging
+from .ingestion_api import api as ingestion_routes
 from .intake import StagedSource, Storage, copy_import, register, stage_source, verify_ffprobe
 from .job_api import api as job_routes
 from .jobs import JobView, list_jobs
 from .settings import Settings, load_settings
+from .youtube import verify_yt_dlp
 
 Category = Literal["podcast", "gaming", "sports", "educational", "talking_head", "other", "unknown"]
 LOG = logging.getLogger("clippings.app")
@@ -57,6 +59,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(api: FastAPI):
         configure_logging(settings.app.log_level)
         await run_in_threadpool(verify_ffprobe, settings.media.ffprobe_path)
+        if settings.media.yt_dlp_path is not None:
+            await run_in_threadpool(verify_yt_dlp, settings.media.yt_dlp_path)
         storage = Storage(settings)
         api.state.storage = storage
         db = Database(storage.root / "app.db")
@@ -74,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     api = FastAPI(title="YouTube Clippings", lifespan=lifespan)
     api.include_router(job_routes)
+    api.include_router(ingestion_routes)
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"],
                        www_redirect=False)
     api.mount("/assets", StaticFiles(directory=UI), name="assets")

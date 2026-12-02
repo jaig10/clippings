@@ -66,10 +66,11 @@ class Storage:
             raise ValueError("Application data directory must resolve to a local volume.")
         self.tmp = self.root / "tmp"
         self.sources = self.root / "sources"
+        self.ingestions = self.root / "ingestions"
         spool = settings.uploads.spool_directory
         if spool is not None and (not local_absolute(spool) or spool.resolve() != self.tmp):
             raise ValueError("Upload spool directory must be the configured data directory's tmp folder.")
-        for directory in (self.tmp, self.sources):
+        for directory in (self.tmp, self.sources, self.ingestions):
             if directory.resolve() != directory:
                 raise ValueError("Managed storage directories cannot be redirected.")
             directory.mkdir(exist_ok=True)
@@ -172,6 +173,8 @@ class StagedSource:
         self.size += len(chunk)
 
     def finish(self):
+        if self.stream.closed:
+            return
         self.stream.flush()
         os.fsync(self.stream.fileno())
         self.stream.close()
@@ -277,7 +280,8 @@ def copy_import(stage: StagedSource, resolved: Path, requested: str):
         raise IntakeError("INPUT_REJECTED", "The source could not be read.", 422) from exc
 
 
-def register(db, stage: StagedSource, category: str, source_type: str, reference: str | None):
+def register(db, stage: StagedSource, category: str, source_type: str, reference: str | None,
+             metadata: dict | None = None):
     stage.finish()
     values = {"sha256": stage.digest.hexdigest()}
     lookup = text("SELECT * FROM sources WHERE sha256 = :sha256")
@@ -289,7 +293,7 @@ def register(db, stage: StagedSource, category: str, source_type: str, reference
             raise IntakeError("STORAGE_ERROR", "An existing source needs storage reconciliation.", 500)
         return dict(found), False
 
-    values.update(probe(stage))
+    values.update(metadata if metadata is not None else probe(stage))
     values.update(id=str(uuid4()), original_name=stage.name, source_type=source_type,
                   source_reference=reference, size_bytes=stage.size, category=category,
                   status="READY", created_at=datetime.now(UTC).isoformat())

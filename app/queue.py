@@ -9,6 +9,7 @@ from uuid import uuid4
 from sqlalchemy import text
 
 from .jobs import EXECUTION_TRANSITIONS, JOB_TRANSITIONS, get_job, row, rows, utc_stamp
+from .youtube import INGESTION_TRANSITIONS, get_ingestion
 
 LOG = logging.getLogger("clippings.queue")
 
@@ -82,13 +83,47 @@ class Queue:
                 raise CancellationRequested
             yield session
 
-    def claim(self):
+    @contextmanager
+    def fenced_ingestion(self, ingestion_id, reject_cancel=False):
+        with self.db.write.begin() as session:
+            if row(session, """
+                SELECT id FROM runner_lease
+                WHERE id=1 AND owner_id=:owner AND lease_epoch=:epoch AND lease_expires_at>:now
+            """, owner=self.owner_id, epoch=self.epoch, now=time.time()) is None:
+                raise StaleLease("The Runner lease expired or changed ownership.")
+            if reject_cancel and get_ingestion(session, ingestion_id)["cancel_requested_at"] is not None:
+                raise CancellationRequested
+            yield session
+
+    def claim_next(self):
         with self.fenced() as session:
             job = row(session, """
                 SELECT * FROM processing_jobs WHERE status='QUEUED' ORDER BY created_at,id LIMIT 1
             """)
-            if job is None:
-                return None
+            ingestion = row(session, """
+                SELECT * FROM source_ingestions WHERE status='QUEUED' ORDER BY created_at,id LIMIT 1
+            """)
+            if job is None and ingestion is None:
+                return None, None
+            pick_ingestion = ingestion is not None and (
+                job is None or (ingestion["created_at"], ingestion["id"]) < (job["created_at"], job["id"])
+            )
+            if pick_ingestion:
+                ownership = dict(runner_owner_uuid=self.owner_id, runner_lease_epoch=self.epoch)
+                if ingestion["cancel_requested_at"] is not None:
+                    now = utc_stamp()
+                    self._transition(
+                        session, "source_ingestions", ingestion, "CANCELLED", INGESTION_TRANSITIONS,
+                        {**ownership, "started_at": now, "finished_at": now, "cancelled_at": now,
+                         "error_code": "CANCELLED", "error_message": "Cancelled before download started."},
+                    )
+                    return "ingestion_cancelled", dict(get_ingestion(session, ingestion["id"]))
+                self._transition(
+                    session, "source_ingestions", ingestion, "RUNNING", INGESTION_TRANSITIONS,
+                    {**ownership, "started_at": utc_stamp()},
+                )
+                return "ingestion", dict(get_ingestion(session, ingestion["id"]))
+
             execution = row(session, "SELECT * FROM engine_executions WHERE job_id=:id", id=job["id"])
             if execution is None:
                 raise RuntimeError("Queued job has no execution plan.")
@@ -96,7 +131,13 @@ class Queue:
             ownership = dict(runner_owner_uuid=self.owner_id, runner_lease_epoch=self.epoch, started_at=utc_stamp())
             self._transition(session, "processing_jobs", job, "PREPARING", JOB_TRANSITIONS, ownership)
             self._transition(session, "engine_executions", execution, "PREPARING", EXECUTION_TRANSITIONS, ownership)
-            return Claim(dict(job), dict(execution), dict(source))
+            return "job", Claim(dict(job), dict(execution), dict(source))
+
+    def claim(self):
+        kind, item = self.claim_next()
+        if kind == "job":
+            return item
+        return None
 
     def cancel_pending(self, job_id):
         with self.db.read() as session:
@@ -204,3 +245,41 @@ class Queue:
                                       error_code=error[0], error_message=error[1]))
             self._transition(session, "processing_jobs", job, "INTERRUPTED", JOB_TRANSITIONS,
                              dict(finished_at=utc_stamp(), error_code=error[0], error_message=error[1]))
+
+    def ingestion_cancel_pending(self, ingestion_id):
+        with self.db.read() as session:
+            return get_ingestion(session, ingestion_id)["cancel_requested_at"] is not None
+
+    def ingestion_paths(self, ingestion_id, temporary_path, log_path):
+        with self.fenced_ingestion(ingestion_id, reject_cancel=True) as session:
+            session.execute(text("""
+                UPDATE source_ingestions SET temporary_path=:temp, log_path=:logs WHERE id=:id
+            """), dict(temp=temporary_path, logs=log_path, id=ingestion_id))
+
+    def complete_ingestion(self, ingestion_id, status, *, source_id=None, error=None, reject_cancel=False):
+        with self.fenced_ingestion(ingestion_id, reject_cancel=reject_cancel) as session:
+            current = get_ingestion(session, ingestion_id)
+            changes = {"finished_at": utc_stamp()}
+            if status == "CANCELLED":
+                changes["cancelled_at"] = changes["finished_at"]
+            if source_id is not None:
+                changes["source_id"] = source_id
+            if error:
+                changes.update(error_code=error[0], error_message=error[1])
+            self._transition(session, "source_ingestions", current, status, INGESTION_TRANSITIONS, changes)
+        LOG.info("ingestion_state_changed", extra={"fields": {
+            "ingestion_id": ingestion_id, "status": status, "source_id": source_id, "lease_epoch": self.epoch,
+        }})
+
+    def interrupted_ingestions(self):
+        with self.db.read() as session:
+            return rows(session, "SELECT * FROM source_ingestions WHERE status = 'RUNNING'")
+
+    def reconcile_ingestion(self, ingestion_id):
+        error = ("INTERRUPTED", "Previous Runner stopped before completing YouTube ingestion.")
+        with self.fenced() as session:
+            current = get_ingestion(session, ingestion_id)
+            self._transition(
+                session, "source_ingestions", current, "INTERRUPTED", INGESTION_TRANSITIONS,
+                dict(finished_at=utc_stamp(), error_code=error[0], error_message=error[1]),
+            )

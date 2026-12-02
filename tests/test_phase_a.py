@@ -109,7 +109,7 @@ def test_live_media_intake_and_restart(settings, media):
         assert not list((root / "tmp").iterdir())
     with make_client(settings) as restarted:
         assert len(restarted.get("/api/v1/sources").json()) == 2
-        assert restarted.get("/api/v1/health").json()["schema_version"] == 2
+        assert restarted.get("/api/v1/health").json()["schema_version"] == 3
     final = root / "sources" / row["id"]
     assert (final / "original.mp4").read_bytes() == original
     assert json.loads((final / "source.json").read_text())["sha256"] == row["sha256"]
@@ -119,7 +119,7 @@ def test_live_media_intake_and_restart(settings, media):
         assert connection.execute("PRAGMA journal_mode").fetchone() == ("wal",)
         assert connection.execute("SELECT count(*) FROM sources").fetchone() == (2,)
         assert {name for name, in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")} == {
-            "sources", "processing_jobs", "engine_executions", "clips", "runner_lease",
+            "sources", "processing_jobs", "engine_executions", "clips", "runner_lease", "source_ingestions",
         }
     finally:
         connection.close()
@@ -169,8 +169,9 @@ def test_outside_root_traversal_and_cross_origin(settings, tmp_path):
         denied = client.post("/api/v1/sources/register", json={"path": str(outside)},
                              headers={"Origin": "https://elsewhere.example"})
         assert denied.status_code == 403
-        assert "/api/v1/sources/youtube" not in client.app.openapi()["paths"]
-        assert client.post("/api/v1/sources/youtube", json={}).status_code in (404, 405)
+        assert "/api/v1/sources/youtube" in client.app.openapi()["paths"]
+        assert client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/dQw4w9WgXcQ"},
+                           headers={"Origin": "https://elsewhere.example"}).status_code == 403
 
 
 def test_disk_preflight_and_write_failure_are_typed(settings, monkeypatch):

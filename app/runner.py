@@ -10,14 +10,27 @@ import time
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from .clips import normalize_and_publish, phase_b_directory, read_publication_receipt, verify_publication
+from .clips import (
+    assert_not_cancelled,
+    normalize_and_publish,
+    phase_b_directory,
+    read_publication_receipt,
+    verify_publication,
+)
 from .database import Database
 from .diagnostics import IntakeError, configure_logging
 from .fixture import produce_fixture
-from .intake import Storage, local_absolute, verify_ffprobe
+from .intake import CHUNK_BYTES, StagedSource, Storage, local_absolute, parse_probe, probe_command, register, stage_source, verify_ffprobe
 from .processes import CleanupUnconfirmed, ProcessCancelled, ProcessTimedOut, RunnerLockBusy, prior_process_alive, runner_lock, run_owned
 from .queue import CancellationRequested, LeaseUnavailable, Queue, StaleLease
 from .settings import load_settings
+from .youtube import (
+    build_yt_dlp_command,
+    cleanup_ingestion_temp,
+    locate_downloaded_media,
+    sanitize_yt_dlp_error,
+    verify_yt_dlp,
+)
 
 LOG = logging.getLogger("clippings.runner")
 
@@ -31,6 +44,7 @@ class Runner:
         self.lease_lost = Event()
         self.retire = Event()
         self.jobs_root = None
+        self.ingestions_root = None
 
     def heartbeat(self):
         while not self.retire.wait(self.settings.runner_heartbeat_seconds):
@@ -148,9 +162,7 @@ class Runner:
             finished.set()
             watcher.join()
 
-    def recover(self):
-        deadline = time.monotonic() + self.settings.resume_reconciliation_grace_seconds
-        journals = sorted(self.jobs_root.glob("*/executions/*/logs/processes.jsonl"))
+    def _reconcile_process_journals(self, journals, deadline):
         for path in journals:
             if not path.is_file() or path.resolve() != path:
                 raise RuntimeError("Runner process evidence is unavailable for reconciliation.")
@@ -175,9 +187,19 @@ class Runner:
                     if self.stop.wait(0.1) or self.lease_lost.is_set() or time.monotonic() >= deadline:
                         raise RuntimeError("An old owned process still requires reconciliation.")
                 LOG.info("runner_prior_process_confirmed_gone", extra={"fields": {"pid": item["actual_pid"]}})
+
+    def recover(self):
+        deadline = time.monotonic() + self.settings.resume_reconciliation_grace_seconds
+        journals = sorted(self.jobs_root.glob("*/executions/*/logs/processes.jsonl"))
+        journals.extend(sorted(self.ingestions_root.glob("*/logs/processes.jsonl")))
+        self._reconcile_process_journals(journals, deadline)
         for job in self.queue.interrupted():
             self.queue.reconcile(job["id"])
             LOG.warning("runner_job_reconciled_interrupted", extra={"fields": {"job_id": job["id"]}})
+        for ingestion in self.queue.interrupted_ingestions():
+            self.queue.reconcile_ingestion(ingestion["id"])
+            cleanup_ingestion_temp(self.ingestions_root / ingestion["id"] / "tmp")
+            LOG.warning("runner_ingestion_reconciled_interrupted", extra={"fields": {"ingestion_id": ingestion["id"]}})
 
         clips = phase_b_directory(self.storage.root, "clips")
         self.recover_publications(clips)
@@ -231,8 +253,128 @@ class Runner:
         for item in sorted(observed ^ known.keys()):
             LOG.warning("clip_artifact_needs_reconciliation", extra={"fields": {"artifact": item}})
 
+    def watch_ingestion(self, ingestion_id, token, finished):
+        while not finished.is_set():
+            if self.stop.is_set() or self.lease_lost.is_set():
+                token.set()
+                return
+            try:
+                if self.queue.ingestion_cancel_pending(ingestion_id):
+                    token.set()
+                    return
+            except SQLAlchemyError:
+                LOG.error("runner_ingestion_cancellation_monitor_failed")
+                self.stop.set()
+                token.set()
+                return
+            finished.wait(self.settings.cancellation_poll_seconds)
+
+    def guard_ingestion(self, ingestion_id):
+        if self.stop.is_set() or self.lease_lost.is_set():
+            raise ProcessCancelled
+        with self.queue.fenced_ingestion(ingestion_id, reject_cancel=True):
+            pass
+
+    def execute_ingestion(self, ingestion):
+        ingestion_id = ingestion["id"]
+        token, finished = Event(), Event()
+        watcher = Thread(target=self.watch_ingestion, args=(ingestion_id, token, finished), name="ingest-cancel-watcher")
+        watcher.start()
+        download_dir = None
+        try:
+            self.guard_ingestion(ingestion_id)
+            self.storage.preflight()
+            media = self.storage.settings.media
+            if media.yt_dlp_path is None or not local_absolute(media.yt_dlp_path) or not media.yt_dlp_path.is_file():
+                raise IntakeError("MEDIA_TOOL_UNAVAILABLE", "yt-dlp is not configured on this Runner.", 503)
+
+            base = phase_b_directory(self.ingestions_root, ingestion_id)
+            logs = phase_b_directory(base, "logs")
+            download_dir = phase_b_directory(base, "tmp")
+            self.queue.ingestion_paths(
+                ingestion_id,
+                download_dir.relative_to(self.storage.root).as_posix(),
+                logs.relative_to(self.storage.root).as_posix(),
+            )
+
+            def run(command, label, timeout):
+                return run_owned(
+                    command, logs, label, timeout, token,
+                    self.settings.cancellation_grace_seconds, lambda: self.guard_ingestion(ingestion_id),
+                )
+
+            max_bytes = self.storage.settings.uploads.max_upload_bytes
+            command = build_yt_dlp_command(
+                media.yt_dlp_path,
+                media.ffmpeg_path.parent,
+                ingestion["source_url"],
+                download_dir,
+                max_bytes,
+                media.yt_dlp_socket_timeout_seconds,
+            )
+            code, _ = run(command, "yt_dlp", media.yt_dlp_timeout_seconds)
+            if code != 0:
+                err_code, err_msg = sanitize_yt_dlp_error(logs / "yt_dlp.stderr.log", code)
+                raise IntakeError(err_code, err_msg, 422)
+
+            downloaded, extension = locate_downloaded_media(download_dir, media.allowed_extensions, max_bytes)
+            with stage_source(self.storage, downloaded.name, downloaded.stat().st_size) as stage:
+                with downloaded.open("rb") as handle:
+                    for chunk in iter(lambda: handle.read(CHUNK_BYTES), b""):
+                        assert_not_cancelled(token)
+                        stage.append(chunk)
+                stage.finish()
+                probe_exit, probe_log = run(
+                    probe_command(media.ffprobe_path, stage.path, extension),
+                    "ffprobe",
+                    media.probe_timeout_seconds,
+                )
+                if probe_exit != 0:
+                    raise IntakeError("INVALID_MEDIA", "FFprobe could not validate a video stream and duration.", 422)
+                metadata = parse_probe(probe_log.read_bytes())
+                self.guard_ingestion(ingestion_id)
+                winner, _ = register(
+                    self.queue.db, stage, ingestion["category"], "youtube", ingestion["source_url"], metadata=metadata,
+                )
+            self.queue.complete_ingestion(ingestion_id, "SUCCEEDED", source_id=winner["id"], reject_cancel=True)
+        except (CancellationRequested, ProcessCancelled, CleanupUnconfirmed) as exc:
+            if self.lease_lost.is_set():
+                raise StaleLease("The Runner lost its lease during YouTube ingestion.") from exc
+            if isinstance(exc, CleanupUnconfirmed):
+                self.queue.complete_ingestion(ingestion_id, "INTERRUPTED", error=("CANCEL_UNCONFIRMED", str(exc)))
+                self.stop.set()
+            elif self.queue.ingestion_cancel_pending(ingestion_id):
+                self.queue.complete_ingestion(
+                    ingestion_id, "CANCELLED", error=("CANCELLED", "YouTube ingestion cancelled."),
+                )
+            else:
+                self.queue.complete_ingestion(
+                    ingestion_id, "INTERRUPTED", error=("INTERRUPTED", "Runner stopped."),
+                )
+        except (IntakeError, ProcessTimedOut, OSError) as exc:
+            if isinstance(exc, OSError):
+                LOG.error("runner_ingestion_system_error", extra={"fields": {
+                    "ingestion_id": ingestion_id, "errno": exc.errno, "winerror": getattr(exc, "winerror", None),
+                }})
+            if self.queue.ingestion_cancel_pending(ingestion_id):
+                self.queue.complete_ingestion(
+                    ingestion_id, "CANCELLED", error=("CANCELLED", "YouTube ingestion cancelled."),
+                )
+            else:
+                error = (exc.code, str(exc)) if isinstance(exc, IntakeError) else (
+                    ("TIMEOUT", "YouTube ingestion exceeded its deadline.") if isinstance(exc, ProcessTimedOut)
+                    else ("STORAGE_ERROR", "YouTube ingestion encountered a filesystem error.")
+                )
+                self.queue.complete_ingestion(ingestion_id, "FAILED", error=error)
+        finally:
+            finished.set()
+            watcher.join()
+            if download_dir is not None:
+                cleanup_ingestion_temp(download_dir)
+
     def run(self):
         self.jobs_root = phase_b_directory(self.storage.root, "jobs")
+        self.ingestions_root = phase_b_directory(self.storage.root, "ingestions")
         with runner_lock(self.jobs_root / ".runner.lock"):
             epoch = self.queue.acquire()
             heartbeat = Thread(target=self.heartbeat, name="lease-heartbeat")
@@ -241,12 +383,21 @@ class Runner:
             try:
                 self.recover()
                 while not self.stop.is_set() and not self.lease_lost.is_set():
-                    claim = self.queue.claim()
-                    if claim is not None:
+                    kind, item = self.queue.claim_next()
+                    if kind == "job":
                         LOG.info("runner_job_claimed", extra={"fields": {
-                            "job_id": claim.job["id"], "execution_id": claim.execution["id"], "lease_epoch": epoch,
+                            "job_id": item.job["id"], "execution_id": item.execution["id"], "lease_epoch": epoch,
                         }})
-                        self.execute(claim)
+                        self.execute(item)
+                    elif kind == "ingestion":
+                        LOG.info("runner_ingestion_claimed", extra={"fields": {
+                            "ingestion_id": item["id"], "video_id": item["youtube_video_id"], "lease_epoch": epoch,
+                        }})
+                        self.execute_ingestion(item)
+                    elif kind == "ingestion_cancelled":
+                        LOG.info("runner_ingestion_cancelled_before_start", extra={"fields": {
+                            "ingestion_id": item["id"], "lease_epoch": epoch,
+                        }})
                     else:
                         self.stop.wait(self.settings.poll_seconds)
                 if self.lease_lost.is_set():
@@ -284,6 +435,8 @@ def main():
     try:
         verify_ffprobe(settings.media.ffprobe_path)
         verify_ffmpeg(settings.media.ffmpeg_path)
+        if settings.media.yt_dlp_path is not None:
+            verify_yt_dlp(settings.media.yt_dlp_path)
         storage = Storage(settings)
         db = Database(storage.root / "app.db")
         db.migrate()

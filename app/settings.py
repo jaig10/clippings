@@ -34,12 +34,15 @@ class UploadSettings(Section):
 class MediaSettings(Section):
     ffmpeg_path: Path = Path("D:/tools/ffmpeg/bin/ffmpeg.exe")
     ffprobe_path: Path = Path("D:/tools/ffmpeg/bin/ffprobe.exe")
+    yt_dlp_path: Path | None = None
     allowed_extensions: set[Literal["mp4", "mov", "mkv", "webm"]] = Field(
         default_factory=lambda: {"mp4", "mov", "mkv", "webm"}, min_length=1
     )
     probe_timeout_seconds: float = Field(default=30, gt=0, le=300)
     decode_timeout_seconds: float = Field(default=120, gt=0, le=3600)
     decode_threads: int = Field(default=2, ge=1, le=16)
+    yt_dlp_timeout_seconds: float = Field(default=900, gt=0, le=7200)
+    yt_dlp_socket_timeout_seconds: float = Field(default=30, gt=0, le=120)
 
 
 class RuntimeSettings(Section):
@@ -81,6 +84,8 @@ def load_settings() -> Settings:
         "CLIPPINGS_PORT": ("app", "port", int),
         "CLIPPINGS_FFPROBE_PATH": ("media", "ffprobe_path", str),
         "CLIPPINGS_FFMPEG_PATH": ("media", "ffmpeg_path", str),
+        "CLIPPINGS_YT_DLP_PATH": ("media", "yt_dlp_path", str),
+        "CLIPPINGS_YT_DLP_TIMEOUT_SECONDS": ("media", "yt_dlp_timeout_seconds", float),
         "CLIPPINGS_FIXTURE_ENABLED": ("runtime", "fixture_enabled", str),
         "CLIPPINGS_IMPORT_ROOTS": ("storage", "allowed_import_roots", json.loads),
     }

@@ -160,8 +160,8 @@ def test_migrates_existing_phase_a_database(tmp_path):
         with db.read() as reader:
             assert row(reader, "SELECT id FROM sources")["id"] == "existing"
             tables = set(reader.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).scalars())
-            assert tables == {"sources", "processing_jobs", "engine_executions", "clips", "runner_lease"}
-            assert reader.execute(text("PRAGMA user_version")).scalar_one() == 2
+            assert tables == {"sources", "processing_jobs", "engine_executions", "clips", "runner_lease", "source_ingestions"}
+            assert reader.execute(text("PRAGMA user_version")).scalar_one() == 3
     finally:
         db.close()
 

@@ -15,10 +15,13 @@ uploads:
 media:
   ffmpeg_path: D:/tools/ffmpeg/bin/ffmpeg.exe
   ffprobe_path: D:/tools/ffmpeg/bin/ffprobe.exe
+  yt_dlp_path: null  # Optional for YouTube ingestion, e.g. D:/ai/phase1-clippings-20261201/open-env/Scripts/yt-dlp.exe
   allowed_extensions: [mp4, mov, mkv, webm]
   probe_timeout_seconds: 30
   decode_timeout_seconds: 120
   decode_threads: 2
+  yt_dlp_timeout_seconds: 900
+  yt_dlp_socket_timeout_seconds: 30
 runtime:
   fixture_enabled: false
   runner_heartbeat_seconds: 5

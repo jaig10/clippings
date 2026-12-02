@@ -33,8 +33,17 @@
           <input id="path" name="path" type="text" required autocomplete="off">
           <button>Register file</button>
         </form>
+        <form id="youtube">
+          <h2>Queue a YouTube URL</h2>
+          <label for="youtube-url">YouTube video URL</label>
+          <input id="youtube-url" name="url" type="url" placeholder="https://www.youtube.com/watch?v=..." required autocomplete="off">
+          <button>Queue download</button>
+        </form>
       </div>
       <p id="status" role="status" aria-live="polite"></p>
+      <h2>YouTube downloads</h2>
+      <p id="ingestions-empty">No YouTube downloads queued yet.</p>
+      <ul id="ingestions-list"></ul>
       <h2>Registered videos</h2>
       <p id="empty">Loading sources…</p>
       <ul id="items"></ul>

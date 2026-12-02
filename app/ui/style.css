@@ -27,12 +27,12 @@ label, input { display: block; }
 label { margin-bottom: .35rem; color: #b9cdc4; }
 input, button { font: inherit; }
 input { width: 100%; margin-bottom: 1rem; }
-input[type="text"] { border: 1px solid #627d72; background: #111719; padding: .5rem; border-radius: .35rem; }
+input[type="text"], input[type="url"] { border: 1px solid #627d72; background: #111719; padding: .5rem; border-radius: .35rem; }
 button { border: 0; color: #10211a; background: #8be0ba; border-radius: .35rem; padding: .45rem .85rem; font-weight: 650; cursor: pointer; }
 button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 2px solid #8be0ba; outline-offset: 3px; }
 #status { min-height: 1.5em; color: #a9eed0; }
-#items { padding: 0; list-style: none; }
-#items li { display: grid; gap: .25rem; margin-top: .5rem; }
-#items span, #empty { color: #b9cdc4; }
+#items, #ingestions-list { padding: 0; list-style: none; }
+#items li, #ingestions-list li { display: grid; gap: .25rem; margin-top: .5rem; }
+#items span, #empty, #ingestions-list span, #ingestions-empty { color: #b9cdc4; }
 code { overflow-wrap: anywhere; color: #b9cdc4; font-size: .8rem; }
