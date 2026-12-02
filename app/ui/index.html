@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube Clippings</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/sources.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#sources">YouTube Clippings</a>
+    <nav aria-label="Workspace">
+      <a href="#sources" aria-current="page">Sources</a>
+      <a href="#jobs">Jobs</a>
+      <a href="#clips">Clips</a>
+      <a href="#evaluation">Evaluation</a>
+    </nav>
+  </header>
+  <main>
+    <section id="sources">
+      <h1>Sources</h1>
+      <div class="forms">
+        <form id="upload">
+          <h2>Upload a video</h2>
+          <label for="video">Video file</label>
+          <input id="video" name="video" type="file" accept=".mp4,.mov,.mkv,.webm" required>
+          <button>Upload video</button>
+        </form>
+        <form id="register">
+          <h2>Register a local file</h2>
+          <label for="path">Path in an allowed import folder</label>
+          <input id="path" name="path" type="text" required autocomplete="off">
+          <button>Register file</button>
+        </form>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <h2>Registered videos</h2>
+      <p id="empty">Loading sources…</p>
+      <ul id="items"></ul>
+    </section>
+    <section id="jobs" hidden><h1>Jobs</h1><p>Job processing arrives in a later phase.</p></section>
+    <section id="clips" hidden><h1>Clips</h1><p>Clip generation arrives in a later phase.</p></section>
+    <section id="evaluation" hidden><h1>Comparison and evaluation</h1><p>Comparison and review arrive in a later phase.</p></section>
+  </main>
+</body>
+</html>
