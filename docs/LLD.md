@@ -420,7 +420,7 @@ When implemented, add a `source_ingestions` table:
 
 
 
-The runner must process ingestion tasks sequentiallyunder the same single-runner lease. It must not execute an ingestion and an engine job concurrently.
+The runner must process ingestion tasks sequentially under the same single-runner lease. It must not execute an ingestion and an engine job concurrently.
 
 The eventual API contract is:
 
@@ -1164,7 +1164,7 @@ Show transcript provenance in results.
 
 Split integration into:
 
-**Milestone 4a — Contract verification**
+**Phase C — Contract verification**
 
 Produce a concise contract verification memo from pinned commit `8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672`.
 
@@ -1180,7 +1180,7 @@ Confirm:
 - Service ownership.
 - Model lifecycle.
 
-**Phase C adapter implementation — Adapter implementation**
+**Phase C — Adapter implementation**
 
 Implement only after 4a establishes the actual contract.
 
