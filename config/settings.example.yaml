@@ -29,3 +29,21 @@ runtime:
   cancellation_poll_seconds: 1
   cancellation_grace_seconds: 15
   graceful_shutdown_seconds: 15
+engines:
+  clips_kitty:
+    enabled: false
+    host: "127.0.0.1"
+    port: 8765
+    expected_commit: "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672"
+    verify_commit: true
+    manage_service: true
+    allow_external_service: false
+    ollama_host: "http://127.0.0.1:11434"
+    manage_model_server: false
+    startup_timeout_seconds: 90
+    execution_timeout_seconds: 600
+    poll_interval_seconds: 1.0
+    max_clips: 3
+    min_score: 0
+    captions: false
+    force: true

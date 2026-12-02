@@ -17,6 +17,7 @@ from .clips import (
     read_publication_receipt,
     verify_publication,
 )
+from .clips_kitty import produce_clips_kitty
 from .database import Database
 from .diagnostics import IntakeError, configure_logging
 from .fixture import produce_fixture
@@ -112,29 +113,69 @@ class Runner:
         try:
             self.guard(claim)
             self.storage.preflight()
-            if claim.execution["engine_key"] != "fixture" or not self.settings.fixture_enabled:
-                raise IntakeError("UNAVAILABLE", "The fixture is disabled on this Runner.", 422)
+            engine_key = claim.execution["engine_key"]
+            if engine_key == "fixture":
+                if not self.settings.fixture_enabled:
+                    raise IntakeError("UNAVAILABLE", "The fixture is disabled on this Runner.", 422)
+            elif engine_key == "clips_kitty":
+                if not self.storage.settings.engines.clips_kitty.enabled:
+                    raise IntakeError("UNAVAILABLE", "Clips Kitty is disabled on this Runner.", 422)
+            else:
+                raise IntakeError("UNAVAILABLE", f"Engine {engine_key!r} is unsupported on this Runner.", 422)
+
             snapshot = json.loads(claim.execution["immutable_config_snapshot_json"])
             raw, scratch, logs = self.evidence_paths(claim)
+            stage_counts = Counter()
 
             def run(command, label, timeout):
-                return run_owned(command, logs, label, timeout, token,
+                stage_counts[label] += 1
+                unique_label = label if stage_counts[label] == 1 else f"{label}_{stage_counts[label]}"
+                return run_owned(command, logs, unique_label, timeout, token,
                                  self.settings.cancellation_grace_seconds, lambda: self.guard(claim))
 
-            self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True)
-            code, artifact = produce_fixture(claim.source, raw, self.storage, snapshot, run, token)
+            if engine_key == "fixture":
+                self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True)
+                code, artifact = produce_fixture(claim.source, raw, self.storage, snapshot, run, token)
+                artifacts = [artifact] if artifact.path.is_file() else []
+            else:
+                self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True)
+                code, artifacts = produce_clips_kitty(
+                    claim.source, raw, logs, self.storage, snapshot, token,
+                    self.settings.cancellation_grace_seconds, lambda: self.guard(claim),
+                )
+
             self.queue.exit_code(claim, code)
             self.queue.transition(claim, execution_status="COLLECTING", reject_cancel=True)
-            if not artifact.path.is_file():
+            if not artifacts:
                 failure = "ENGINE_CRASH" if code else "ZERO_OUTPUT"
-                raise IntakeError(failure, "The fixture did not produce a candidate.", 422)
+                raise IntakeError(failure, f"{engine_key} did not produce a candidate.", 422)
             self.queue.transition(claim, execution_status="VALIDATING", reject_cancel=True)
-            clip = normalize_and_publish(
-                artifact, claim, self.storage, raw, scratch, snapshot, run, token, lambda: self.guard(claim),
-            )
-            self.queue.record_clip(claim, clip)
-            outcome = "PARTIAL_SUCCESS" if code else "SUCCEEDED"
-            error = ("ENGINE_CRASH", "The fixture produced a valid clip but exited unsuccessfully.") if code else None
+
+            published = 0
+            first_error = None
+            for artifact in artifacts:
+                try:
+                    clip = normalize_and_publish(
+                        artifact, claim, self.storage, raw, scratch, snapshot, run, token, lambda: self.guard(claim),
+                    )
+                except IntakeError as exc:
+                    if first_error is None:
+                        first_error = exc
+                    continue
+                self.queue.record_clip(claim, clip)
+                published += 1
+
+            if published == 0:
+                raise first_error or IntakeError("INVALID_OUTPUT", "No candidate clip passed validation.", 422)
+            if first_error is not None:
+                outcome = "PARTIAL_SUCCESS"
+                error = (first_error.code, str(first_error))
+            elif code:
+                outcome = "PARTIAL_SUCCESS"
+                error = ("ENGINE_CRASH", f"{engine_key} produced a valid clip but exited unsuccessfully.")
+            else:
+                outcome = "SUCCEEDED"
+                error = None
             self.queue.transition(claim, outcome, outcome, error=error,
                                   elapsed=time.monotonic() - started, reject_cancel=True)
         except (CancellationRequested, ProcessCancelled, CleanupUnconfirmed) as exc:
@@ -168,7 +209,11 @@ class Runner:
                 error = (exc.code, str(exc)) if isinstance(exc, IntakeError) else (
                     ("TIMEOUT", "The controlled fixture exceeded its deadline.") if isinstance(exc, ProcessTimedOut)
                     else ("INVALID_OUTPUT", "The Runner could not access or publish an artifact."))
-                execution_status = "TIMED_OUT" if error[0] in {"TIMEOUT", "MEDIA_VALIDATION_TIMEOUT"} else "FAILED"
+                execution_status = (
+                    "UNAVAILABLE" if error[0] == "UNAVAILABLE"
+                    else "TIMED_OUT" if error[0] in {"TIMEOUT", "ENGINE_TIMEOUT", "MEDIA_VALIDATION_TIMEOUT"}
+                    else "FAILED"
+                )
                 status = "PARTIAL_SUCCESS" if self.queue.has_clips(claim.job["id"]) else "FAILED"
                 self.queue.transition(claim, status, execution_status, error=error, elapsed=time.monotonic() - started)
         finally:

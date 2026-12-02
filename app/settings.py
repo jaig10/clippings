@@ -1,7 +1,9 @@
 import json
 import os
 from pathlib import Path
+import re
 from typing import Literal
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -66,12 +68,57 @@ class RuntimeSettings(Section):
         return self
 
 
+class ClipsKittySettings(Section):
+    enabled: bool = False
+    host: Literal["127.0.0.1"] = "127.0.0.1"
+    port: int = Field(default=8765, ge=1, le=65535)
+    repo_dir: Path | None = None
+    python_path: Path | None = None
+    config_path: Path | None = None
+    expected_commit: str = "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672"
+    verify_commit: bool = True
+    manage_service: bool = True
+    allow_external_service: bool = False
+    ollama_host: str = "http://127.0.0.1:11434"
+    yolo_config_dir: Path | None = None
+    hf_home: Path | None = None
+    manage_model_server: bool = False
+    allow_external_model_server: bool = False
+    llama_server_path: Path | None = None
+    llama_model_path: Path | None = None
+    llama_port: int = Field(default=18034, ge=1, le=65535)
+    llama_model_alias: str = "phase1-local"
+    ollama_bridge_port: int = Field(default=11434, ge=1, le=65535)
+    startup_timeout_seconds: float = Field(default=90, gt=0, le=300)
+    execution_timeout_seconds: float = Field(default=600, gt=0, le=3600)
+    poll_interval_seconds: float = Field(default=1.0, gt=0, le=30)
+    max_clips: int = Field(default=3, ge=1, le=20)
+    min_score: int = Field(default=0, ge=0, le=100)
+    captions: bool = False
+    force: bool = True
+
+    @model_validator(mode="after")
+    def validate_loopback_and_commit(self):
+        parsed = urlsplit(self.ollama_host.strip())
+        if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or parsed.port is None:
+            raise ValueError("Clips Kitty ollama_host must be a loopback http://127.0.0.1:<port> URL.")
+        self.ollama_host = f"http://{parsed.hostname}:{parsed.port}"
+        if not re.fullmatch(r"[0-9a-f]{40}", self.expected_commit):
+            raise ValueError("Clips Kitty expected_commit must be a 40-character lowercase SHA-1 hash.")
+        return self
+
+
+class EnginesSettings(Section):
+    clips_kitty: ClipsKittySettings = Field(default_factory=ClipsKittySettings)
+
+
 class Settings(Section):
     app: AppSettings = Field(default_factory=AppSettings)
     storage: StorageSettings = Field(default_factory=StorageSettings)
     uploads: UploadSettings = Field(default_factory=UploadSettings)
     media: MediaSettings = Field(default_factory=MediaSettings)
     runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
+    engines: EnginesSettings = Field(default_factory=EnginesSettings)
 
 
 def load_settings() -> Settings:

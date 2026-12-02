@@ -150,76 +150,139 @@ def log_process_error(label, action, exc):
     }})
 
 
-def run_owned(command, logs, label, timeout, cancelled, grace, assert_owner):
-    if os.name == "nt":
-        from .windows_process import WindowsJob
-        containment = WindowsJob()
-        flags = {"creationflags": subprocess.CREATE_NO_WINDOW}
-    else:
-        containment = PosixGroup()
-        flags = {"start_new_session": True}
-    evidence = logs / "processes.jsonl"
-    stdout = logs / f"{label}.stdout.log"
-    stderr = logs / f"{label}.stderr.log"
-    bootstrap = str(Path(__file__).with_name("process_child.py"))
-    ready = logs / f"{label}.ready"
-    assert_owner()
-    if cancelled.is_set():
-        raise ProcessCancelled
-    with containment, stdout.open("xb") as output, stderr.open("xb") as errors:
-        interpreter = getattr(sys, "_base_executable", sys.executable)
-        process = subprocess.Popen([interpreter, bootstrap, str(ready), *map(str, command)], stdin=subprocess.PIPE,
-                                   stdout=output, stderr=errors, cwd=logs.parent, close_fds=True, **flags)
-        assigned = False
-        actual_pid = process.pid
-        action = "assign_wrapper"
+class OwnedProcess:
+    """Managed subprocess inside OS job/group containment with processes.jsonl receipts."""
+
+    def __init__(self, command, logs, label, cancelled, grace, assert_owner, env=None, cwd=None):
+        self.command = list(command)
+        self.logs = logs
+        self.label = label
+        self.cancelled = cancelled
+        self.grace = grace
+        self.assert_owner = assert_owner
+        self.env = env
+        self.cwd = cwd or logs.parent
+        self.containment = None
+        self.process = None
+        self.output = None
+        self.errors = None
+        self.assigned = False
+        self.evidence = logs / "processes.jsonl"
+        self.stdout_path = logs / f"{label}.stdout.log"
+        self.stderr_path = logs / f"{label}.stderr.log"
+
+    def __enter__(self):
+        if os.name == "nt":
+            from .windows_process import WindowsJob
+            self.containment = WindowsJob()
+            flags = {"creationflags": subprocess.CREATE_NO_WINDOW}
+        else:
+            self.containment = PosixGroup()
+            flags = {"start_new_session": True}
+        bootstrap = str(Path(__file__).with_name("process_child.py"))
+        ready = self.logs / f"{self.label}.ready"
+        self.assert_owner()
+        if self.cancelled.is_set():
+            raise ProcessCancelled
+        self.containment.__enter__()
         try:
-            creation = containment.assign(process.pid)
-            assigned = True
-            action = "read_bootstrap_identity"
-            actual_pid = bootstrap_pid(ready, process, cancelled)
-            if actual_pid != process.pid:
-                action = "assign_bootstrap"
-                if os.name != "nt":
-                    raise OSError("Unexpected process bootstrap identity.")
-                creation = containment.assign(actual_pid)
-            arguments = [arg.split("=", 1)[0] if arg.startswith("-") else "<arg>"
-                         for arg in map(str, command[1:])]
-            action = "append_start_receipt"
-            process_evidence(evidence, event="started", stage=label, pid=process.pid,
-                             actual_pid=actual_pid, creation=creation, executable=Path(command[0]).name,
-                             arguments=arguments, working_directory="execution", ownership="runner_owned")
-            assert_owner()
-            if cancelled.is_set():
-                raise ProcessCancelled
-            action = "open_gate"
-            process.stdin.write(b"1")
-            process.stdin.close()
-            start = time.monotonic()
-            action = "wait_for_exit"
-            while process.poll() is None:
-                if cancelled.wait(0.05):
+            self.output = self.stdout_path.open("xb")
+            self.errors = self.stderr_path.open("xb")
+            interpreter = getattr(sys, "_base_executable", sys.executable)
+            self.process = subprocess.Popen(
+                [interpreter, bootstrap, str(ready), *map(str, self.command)],
+                stdin=subprocess.PIPE,
+                stdout=self.output,
+                stderr=self.errors,
+                cwd=self.cwd,
+                env=self.env,
+                close_fds=True,
+                **flags,
+            )
+            action = "assign_wrapper"
+            try:
+                creation = self.containment.assign(self.process.pid)
+                self.assigned = True
+                action = "read_bootstrap_identity"
+                actual_pid = bootstrap_pid(ready, self.process, self.cancelled)
+                if actual_pid != self.process.pid:
+                    action = "assign_bootstrap"
+                    if os.name != "nt":
+                        raise OSError("Unexpected process bootstrap identity.")
+                    creation = self.containment.assign(actual_pid)
+                arguments = [arg.split("=", 1)[0] if arg.startswith("-") else "<arg>"
+                             for arg in map(str, self.command[1:])]
+                action = "append_start_receipt"
+                process_evidence(self.evidence, event="started", stage=self.label, pid=self.process.pid,
+                                 actual_pid=actual_pid, creation=creation, executable=Path(self.command[0]).name,
+                                 arguments=arguments, working_directory="execution", ownership="runner_owned")
+                self.assert_owner()
+                if self.cancelled.is_set():
                     raise ProcessCancelled
-                if time.monotonic() - start >= timeout:
-                    raise ProcessTimedOut
-            return process.returncode, stdout
-        except OSError as exc:
-            log_process_error(label, action, exc)
+                action = "open_gate"
+                self.process.stdin.write(b"1")
+                self.process.stdin.close()
+                return self
+            except OSError as exc:
+                log_process_error(self.label, action, exc)
+                raise
+        except Exception:
+            self.__exit__(None, None, None)
             raise
-        finally:
+
+    def poll(self):
+        return self.process.poll() if self.process is not None else None
+
+    @property
+    def returncode(self):
+        return self.process.returncode if self.process is not None else None
+
+    def __exit__(self, *_exc):
+        cleanup_error = None
+        if self.process is not None:
             try:
                 try:
-                    process.stdin.close()
-                except BrokenPipeError:
+                    if self.process.stdin is not None:
+                        self.process.stdin.close()
+                except (BrokenPipeError, OSError):
                     pass
-                # On POSIX reap the group leader after signalling, before checking the group.
-                if os.name != "nt" and assigned and process.poll() is None:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.wait(timeout=grace)
-                total = containment.cleanup(grace) if assigned else None
-                process.wait(timeout=grace)
-                process_evidence(evidence, event="cleaned", stage=label, pid=process.pid,
-                                 exit_code=process.returncode, active_processes=0, total_processes=total)
+                if os.name != "nt" and self.assigned and self.process.poll() is None:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                    self.process.wait(timeout=self.grace)
+                total = self.containment.cleanup(self.grace) if self.assigned else None
+                self.process.wait(timeout=self.grace)
+                process_evidence(self.evidence, event="cleaned", stage=self.label, pid=self.process.pid,
+                                 exit_code=self.process.returncode, active_processes=0, total_processes=total)
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                log_process_error(label, "cleanup", exc)
-                raise CleanupUnconfirmed("Owned subprocess cleanup could not be confirmed.") from exc
+                log_process_error(self.label, "cleanup", exc)
+                cleanup_error = CleanupUnconfirmed("Owned subprocess cleanup could not be confirmed.")
+                cleanup_error.__cause__ = exc
+        for stream in (self.errors, self.output):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        if self.containment is not None:
+            try:
+                self.containment.__exit__(None, None, None)
+            except OSError:
+                pass
+        if cleanup_error is not None:
+            raise cleanup_error
+        return False
+
+
+def start_owned_process(command, logs, label, cancelled, grace, assert_owner, env=None, cwd=None):
+    return OwnedProcess(command, logs, label, cancelled, grace, assert_owner, env=env, cwd=cwd)
+
+
+def run_owned(command, logs, label, timeout, cancelled, grace, assert_owner, env=None, cwd=None):
+    with start_owned_process(command, logs, label, cancelled, grace, assert_owner, env=env, cwd=cwd) as owned:
+        start = time.monotonic()
+        while owned.poll() is None:
+            if cancelled.wait(0.05):
+                raise ProcessCancelled
+            if time.monotonic() - start >= timeout:
+                raise ProcessTimedOut
+        return owned.returncode, owned.stdout_path

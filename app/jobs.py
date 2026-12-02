@@ -121,11 +121,19 @@ def list_jobs(db, source_id=None):
 
 def enqueue(connection, request: JobRequest, key, settings, parent_id=None):
     if request.mode != "single":
-        raise IntakeError("INPUT_REJECTED", "Only single-job fixture execution is available in Phase B.", 422)
+        raise IntakeError("INPUT_REJECTED", "Only single-job execution is available before Phase E.", 422)
     if len(request.engines) != 1 or request.primary_engine is not None or request.fallback_order:
         raise IntakeError("INPUT_REJECTED", "A single job requires exactly one engine.", 422)
-    if request.engines != ["fixture"] or not settings.runtime.fixture_enabled:
-        raise IntakeError("UNAVAILABLE", "The controlled fixture is not enabled or the engine is unavailable.", 422)
+    engine_key = request.engines[0]
+    if engine_key == "fixture":
+        if not settings.runtime.fixture_enabled:
+            raise IntakeError("UNAVAILABLE", "The controlled fixture is not enabled or the engine is unavailable.", 422)
+        engine_version = "controlled-fixture-1"
+    elif engine_key == "clips_kitty":
+        from .clips_kitty import verify_clips_kitty_settings
+        engine_version = verify_clips_kitty_settings(settings)
+    else:
+        raise IntakeError("UNAVAILABLE", f"Engine {engine_key!r} is unavailable.", 422)
 
     source = row(connection, "SELECT * FROM sources WHERE id=:id", id=request.source_id)
     if source is None:
@@ -157,20 +165,27 @@ def enqueue(connection, request: JobRequest, key, settings, parent_id=None):
                     "source_sha256": source["sha256"]})))
     snapshot = {
         "source_sha256": source["sha256"],
-        "fixture_realtime": settings.runtime.fixture_realtime,
-        "fixture_timeout_seconds": settings.runtime.fixture_timeout_seconds,
         "ffprobe_path": str(settings.media.ffprobe_path),
         "ffmpeg_path": str(settings.media.ffmpeg_path),
         "probe_timeout_seconds": settings.media.probe_timeout_seconds,
         "decode_timeout_seconds": settings.media.decode_timeout_seconds,
         "decode_threads": settings.media.decode_threads,
     }
+    if engine_key == "fixture":
+        snapshot.update({
+            "fixture_realtime": settings.runtime.fixture_realtime,
+            "fixture_timeout_seconds": settings.runtime.fixture_timeout_seconds,
+        })
+    else:
+        from .clips_kitty import build_clips_kitty_snapshot
+        snapshot.update(build_clips_kitty_snapshot(settings, engine_version))
     connection.execute(text("""
         INSERT INTO engine_executions
             (id,job_id,engine_key,role,attempt_number,sequence_number,status,engine_version,adapter_version,
              immutable_config_snapshot_json)
-        VALUES (:id,:job,'fixture','primary',1,1,'PENDING','controlled-fixture-1','1',:snapshot)
-    """), dict(id=str(uuid4()), job=job_id, snapshot=json_value(snapshot)))
+        VALUES (:id,:job,:engine_key,'primary',1,1,'PENDING',:engine_version,'1',:snapshot)
+    """), dict(id=str(uuid4()), job=job_id, engine_key=engine_key, engine_version=engine_version,
+               snapshot=json_value(snapshot)))
     return job_view(connection, get_job(connection, job_id))
 
 
