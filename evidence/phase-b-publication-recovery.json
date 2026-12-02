@@ -1,0 +1,47 @@
+{
+  "platform": "Native Windows",
+  "method": "Real Runner exited with test sentinel 73 on entry to Queue.record_clip after real fixture validation and atomic publication. New Runner processes performed the recovery.",
+  "baseline_commit": "8ac9f97be7c55f6c01b19b18ed89254d838b33d4",
+  "baseline_observations": {
+    "crash_exit": 73,
+    "orphan_exists": true,
+    "rows_after_restart": 0,
+    "restart_epoch": 2
+  },
+  "corrected_observations": {
+    "crash_exit": 73,
+    "execution_before": "VALIDATING",
+    "clip_rows_before": 0,
+    "job_after": "INTERRUPTED",
+    "execution_after": "INTERRUPTED",
+    "first_recovery_epoch": 2,
+    "second_recovery_epoch": 3,
+    "after_repeat_clip_rows": 1,
+    "sha256": "8a115cc06062090a1b91083631935c7bb1a9514f2542af2218b2bf741313429d",
+    "bytes": 1431,
+    "file_unchanged": true,
+    "decode_exit": 0,
+    "integrity": "ok",
+    "subsequent_job": "SUCCEEDED"
+  },
+  "corrected_replacement_events": [
+    {
+      "event": "runner_started",
+      "timestamp": "2026-12-02T19:19:41.238191+00:00",
+      "lease_epoch": 2
+    },
+    {
+      "event": "runner_job_reconciled_interrupted",
+      "timestamp": "2026-12-02T19:19:41.256580+00:00"
+    },
+    {
+      "event": "clip_publication_recovered",
+      "timestamp": "2026-12-02T19:19:41.272584+00:00"
+    },
+    {
+      "event": "runner_stopped",
+      "timestamp": "2026-12-02T19:19:42.284575+00:00",
+      "lease_epoch": 2
+    }
+  ]
+}

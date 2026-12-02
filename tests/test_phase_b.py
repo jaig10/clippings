@@ -7,12 +7,15 @@ from queue import SimpleQueue
 import shutil
 import sqlite3
 import subprocess
+import sys
 from threading import Event, Thread
 import time
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.database import Database
 from app.clips import Artifact
@@ -109,8 +112,6 @@ def wait_terminal(client, job_id):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows sharing contention")
 def test_owned_bootstrap_retries_transient_file_contention(tmp_path, monkeypatch):
-    import sys
-
     logs = tmp_path / "logs"
     logs.mkdir()
     access = {"ready": 0, "journal": 0}
@@ -165,6 +166,77 @@ def test_migrates_existing_phase_a_database(tmp_path):
         db.close()
 
 
+def test_sqlite_writer_waits_then_fails_at_busy_timeout(tmp_path):
+    db = Database(tmp_path / "app.db")
+    db.migrate()
+    blocker = db.write_engine.connect()
+    attempting, finished = Event(), Event()
+    results = SimpleQueue()
+
+    def insert(value):
+        with db.write.begin() as session:
+            session.execute(text("INSERT INTO contention VALUES (:value)"), {"value": value})
+
+    def contender():
+        start = time.monotonic()
+        try:
+            with db.write_engine.connect() as connection:
+                driver = connection.connection.driver_connection
+
+                def mark_begin(statement):
+                    if statement == "BEGIN IMMEDIATE":
+                        attempting.set()
+
+                driver.set_trace_callback(mark_begin)
+                try:
+                    with connection.begin():
+                        connection.exec_driver_sql("INSERT INTO contention VALUES ('contender')")
+                finally:
+                    driver.set_trace_callback(None)
+            results.put(time.monotonic() - start)
+        except Exception as exc:
+            results.put(exc)
+        finally:
+            finished.set()
+
+    worker = Thread(target=contender)
+    try:
+        with blocker.begin():
+            assert blocker.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 5000
+            blocker.exec_driver_sql("CREATE TABLE contention (value TEXT PRIMARY KEY)")
+        blocking_transaction = blocker.begin()
+        blocker.exec_driver_sql("INSERT INTO contention VALUES ('blocker')")
+        worker.start()
+        assert attempting.wait(2)
+        assert not finished.wait(0.25)
+        blocking_transaction.commit()
+        assert finished.wait(5)
+        elapsed = results.get_nowait()
+        assert isinstance(elapsed, float) and 0.25 <= elapsed < 5, elapsed
+
+        blocking_transaction = blocker.begin()
+        blocker.exec_driver_sql("INSERT INTO contention VALUES ('rolled_back')")
+        start = time.monotonic()
+        with pytest.raises(OperationalError) as failure:
+            insert("timed_out")
+        blocked_seconds = time.monotonic() - start
+        assert failure.value.orig.sqlite_errorcode == sqlite3.SQLITE_BUSY
+        assert 4.8 <= blocked_seconds < 8, blocked_seconds
+        blocking_transaction.rollback()
+        insert("after_rollback")
+        with db.read() as session:
+            assert set(session.execute(text("SELECT value FROM contention")).scalars()) == {
+                "blocker", "contender", "after_rollback",
+            }
+            assert session.execute(text("PRAGMA integrity_check")).scalar_one() == "ok"
+        print(f"SQLite wait succeeded after {elapsed:.3f}s; blocked write failed after {blocked_seconds:.3f}s (SQLITE_BUSY).")
+    finally:
+        blocker.close()
+        if worker.ident is not None:
+            worker.join(timeout=8)
+        db.close()
+
+
 def test_fixture_happy_path_queue_fingerprint_and_retained_media(phase_b):
     client, settings, _ = phase_b
     source = create_source(phase_b)
@@ -200,6 +272,95 @@ def test_fixture_happy_path_queue_fingerprint_and_retained_media(phase_b):
     retried = client.post(f"/api/v1/jobs/{job['id']}/retry", json={"all": True})
     assert retried.status_code == 202 and retried.json()["parent_job_id"] == job["id"]
     assert retried.json()["id"] != job["id"] and retried.json()["executions"][0]["id"] != job["executions"][0]["id"]
+
+
+def test_reconciles_publication_after_process_crash(phase_b, tmp_path, caplog):
+    client, settings, _ = phase_b
+    source_id = create_source(phase_b)
+    job = enqueue(client, source_id).json()
+    job_id, execution_id = job["id"], job["executions"][0]["id"]
+    root = settings.app.data_dir
+    scratch = root / "jobs" / job_id / "executions" / execution_id / "scratch"
+    settings_file = tmp_path / "crash-fixture-settings.json"
+    settings_file.write_text(settings.model_dump_json(), encoding="utf-8")
+    crash = subprocess.run([sys.executable, "-c", """
+import os
+from pathlib import Path
+import sys
+
+from app.database import Database
+from app.intake import Storage
+from app.queue import Queue
+from app.runner import Runner
+from app.settings import Settings
+
+settings = Settings.model_validate_json(Path(sys.argv[1]).read_bytes())
+storage = Storage(settings)
+Queue.record_clip = lambda *args: os._exit(73)
+Runner(Database(storage.root / 'app.db'), storage).run()
+""", str(settings_file)], capture_output=True, text=True, timeout=25)
+    assert crash.returncode == 73, crash.stderr
+    receipt_path, = scratch.glob("*.publication.json")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    final = root / receipt["file_path"]
+    original_stat = final.stat()
+    original = final.read_bytes()
+    original_hash = hashlib.sha256(original).hexdigest()
+    assert original_hash == receipt["sha256"]
+    assert client.get(f"/api/v1/jobs/{job_id}/clips").json() == []
+    assert client.get(f"/api/v1/jobs/{job_id}").json()["executions"][0]["status"] == "VALIDATING"
+
+    def bad_receipt(payload=original, **changes):
+        clip_id = str(uuid4())
+        relative = f"clips/{clip_id}.mp4"
+        invalid_path = scratch / f"{clip_id}.publication.json"
+        invalid_path.write_text(json.dumps(receipt | {"id": clip_id, "file_path": relative} | changes), encoding="utf-8")
+        if payload is not None:
+            (root / relative).write_bytes(payload)
+
+    bad_receipt(unexpected_field=True)
+    bad_receipt(file_path=f"../clips/{receipt['id']}.mp4")
+    bad_receipt(payload=None)
+    bad_receipt(payload=original[:-1] + bytes([original[-1] ^ 1]))
+    bad_receipt(source_id=str(uuid4()))
+    damaged_evidence = {path: path.read_bytes() for path in scratch.glob("*.publication.json") if path != receipt_path}
+
+    db = client.app.state.db
+
+    def lease():
+        with db.read() as session:
+            return row(session, "SELECT lease_epoch,lease_expires_at FROM runner_lease")
+
+    assert lease()["lease_epoch"] == 1
+    poll(lambda: lease()["lease_expires_at"] <= time.time())
+    with running(settings):
+        assert wait_terminal(client, job_id)["status"] == "INTERRUPTED"
+        recovered = poll(lambda: client.get(f"/api/v1/jobs/{job_id}/clips").json())
+        poll(lambda: any(record.message == "clip_artifact_needs_reconciliation" for record in caplog.records))
+    assert lease()["lease_epoch"] == 2
+    assert recovered[0]["id"] == receipt["id"] and recovered[0]["sha256"] == original_hash
+    assert client.get(f"/api/v1/jobs/{job_id}").json()["executions"][0]["status"] == "INTERRUPTED"
+    assert {path: path.read_bytes() for path in damaged_evidence} == damaged_evidence
+    assert len([record for record in caplog.records if record.message == "clip_publication_receipt_retained"]) == 5
+
+    # The same receipt may be seen on every startup. It must not rewrite the registered file or clip row.
+    caplog.clear()
+    with running(settings):
+        poll(lambda: any(record.message == "clip_artifact_needs_reconciliation" for record in caplog.records))
+    assert lease()["lease_epoch"] == 3
+    assert client.get(f"/api/v1/jobs/{job_id}/clips").json() == recovered
+    assert len(recovered) == 1 and final.read_bytes() == original and final.stat().st_mtime_ns == original_stat.st_mtime_ns
+
+    # A receipt claiming a different record for the same ID/path is retained for inspection.
+    conflicting_receipt = json.dumps(receipt | {"title": "Conflicting metadata"})
+    receipt_path.write_text(conflicting_receipt, encoding="utf-8")
+    caplog.clear()
+    with running(settings):
+        poll(lambda: any(getattr(record, "fields", {}).get("reason") == "clip_id_or_path_conflict"
+                         for record in caplog.records))
+    assert receipt_path.read_text(encoding="utf-8") == conflicting_receipt
+    assert final.read_bytes() == original and client.get(f"/api/v1/jobs/{job_id}/clips").json() == recovered
+    print(f"Recovered {len(recovered)} published clip, size={len(original)}, SHA-256={original_hash}, across epochs 1, 2, and 3.")
 
 
 def test_stale_owner_cannot_update_and_recovery_retains_evidence(phase_b):

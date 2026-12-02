@@ -1,9 +1,14 @@
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
+import json
 import math
 import os
 from pathlib import Path
-from uuid import uuid4
+from typing import Literal
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from .diagnostics import IntakeError
 from .intake import CHUNK_BYTES, FORMATS, parse_probe, probe_command
@@ -20,6 +25,92 @@ class Artifact:
     source_start: float | None = None
     source_end: float | None = None
     transcript_text: str | None = None
+
+
+class ClipValidation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    aspect_ratio: str
+    orientation: Literal["portrait", "landscape", "square"]
+    ffprobe_exit_code: int = Field(ge=0, le=0)
+    full_decode_exit_code: int = Field(ge=0, le=0)
+    warnings: list[str]
+
+
+class PublicationReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    id: str
+    source_id: str = Field(min_length=1)
+    job_id: str = Field(min_length=1)
+    execution_id: str = Field(min_length=1)
+    engine_key: str = Field(min_length=1)
+    file_path: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(gt=0, le=2**63 - 1)
+    source_start_seconds: float | None = Field(ge=0)
+    source_end_seconds: float | None = Field(ge=0)
+    duration_seconds: float = Field(gt=0)
+    width: int = Field(gt=0, le=2**63 - 1)
+    height: int = Field(gt=0, le=2**63 - 1)
+    fps: float | None = Field(gt=0)
+    video_codec: str = Field(min_length=1)
+    audio_codec: str | None
+    has_audio: bool
+    title: str | None
+    description: str | None
+    transcript_text: str | None
+    validation_status: Literal["VALID", "VALID_WITH_WARNINGS"]
+    validation_json: str
+    raw_output_reference: str | None
+    created_at: str
+
+
+def unique_json_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate_receipt_fields")
+    return fields
+
+
+def read_publication_receipt(root, path):
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError("redirected_receipt")
+    receipt = PublicationReceipt.model_validate(json.loads(path.read_bytes(), object_pairs_hook=unique_json_fields))
+    if str(UUID(receipt.id)) != receipt.id or path.name != f"{receipt.id}.publication.json":
+        raise ValueError("receipt_identity_mismatch")
+    workspace_job, _, workspace_execution, _ = path.relative_to(root / "jobs").parts[:-1]
+    if (receipt.job_id, receipt.execution_id) != (workspace_job, workspace_execution):
+        raise ValueError("receipt_workspace_mismatch")
+
+    extension = receipt.file_path.rsplit(".", 1)[-1]
+    relative_path = f"clips/{receipt.id}.{extension}"
+    if extension not in FORMATS or receipt.file_path != relative_path:
+        raise ValueError("final_path_mismatch")
+
+    validation = ClipValidation.model_validate(json.loads(receipt.validation_json, object_pairs_hook=unique_json_fields))
+    orientation, aspect_ratio = clip_geometry(receipt.width, receipt.height)
+    if (validation.orientation, validation.aspect_ratio) != (orientation, aspect_ratio):
+        raise ValueError("validation_geometry_mismatch")
+    if receipt.validation_status != ("VALID_WITH_WARNINGS" if validation.warnings else "VALID"):
+        raise ValueError("validation_status_mismatch")
+    start, end = receipt.source_start_seconds, receipt.source_end_seconds
+    if start is not None and end is not None and end < start:
+        raise ValueError("invalid_source_offsets")
+    if datetime.fromisoformat(receipt.created_at).tzinfo is None:
+        raise ValueError("invalid_created_at")
+    return receipt.model_dump(), root / relative_path
+
+
+def verify_publication(root, path, values, token):
+    path = confined_file(root / "clips", path)
+    return path.stat().st_size == values["size_bytes"] and digest_file(path, token) == values["sha256"]
+
+
+def clip_geometry(width, height):
+    divider = math.gcd(width, height)
+    orientation = "portrait" if width < height else "landscape" if width > height else "square"
+    return orientation, f"{width // divider}:{height // divider}"
 
 
 def assert_not_cancelled(token):
@@ -85,10 +176,9 @@ def normalize_and_publish(artifact, claim, storage, raw, scratch, snapshot, runn
         raise IntakeError("MEDIA_VALIDATION_TIMEOUT", "Candidate validation exceeded its deadline.", 422) from exc
 
     width, height = metadata["width"], metadata["height"]
-    divider = math.gcd(width, height)
-    orientation = "portrait" if width < height else "landscape" if width > height else "square"
+    orientation, aspect_ratio = clip_geometry(width, height)
     validation = {
-        "orientation": orientation, "aspect_ratio": f"{width // divider}:{height // divider}",
+        "orientation": orientation, "aspect_ratio": aspect_ratio,
         "ffprobe_exit_code": 0, "full_decode_exit_code": 0,
         "warnings": [] if metadata["has_audio"] else ["MISSING_AUDIO"],
     }
@@ -137,6 +227,6 @@ def normalize_and_publish(artifact, claim, storage, raw, scratch, snapshot, runn
         os.replace(staging, destination)
 
     storage.retry(publish)
-    if destination.stat().st_size != size or digest_file(destination, token) != expected_hash:
+    if not verify_publication(storage.root, destination, values, token):
         raise IntakeError("INVALID_OUTPUT", "The published clip failed its integrity check.", 422)
     return values

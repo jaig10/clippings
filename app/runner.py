@@ -1,3 +1,4 @@
+from collections import Counter
 import json
 import logging
 import os
@@ -9,7 +10,7 @@ import time
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from .clips import normalize_and_publish, phase_b_directory
+from .clips import normalize_and_publish, phase_b_directory, read_publication_receipt, verify_publication
 from .database import Database
 from .diagnostics import IntakeError, configure_logging
 from .fixture import produce_fixture
@@ -179,13 +180,56 @@ class Runner:
             LOG.warning("runner_job_reconciled_interrupted", extra={"fields": {"job_id": job["id"]}})
 
         clips = phase_b_directory(self.storage.root, "clips")
-        with self.queue.db.read() as session:
-            known = set(session.execute(text("SELECT file_path FROM clips")).scalars())
-        observed = {path.relative_to(self.storage.root).as_posix() for path in clips.iterdir() if path.is_file()}
-        for item in sorted(observed ^ known):
-            LOG.warning("clip_artifact_needs_reconciliation", extra={"fields": {"artifact": item}})
+        self.recover_publications(clips)
         for path in self.jobs_root.glob("*/executions/*/scratch/*.part"):
             LOG.warning("staged_clip_retained", extra={"fields": {"artifact": path.relative_to(self.storage.root).as_posix()}})
+
+    def recover_publications(self, clips):
+        root = self.storage.root
+        with self.queue.db.read() as session:
+            known = {item["file_path"]: dict(item) for item in session.execute(text("SELECT * FROM clips")).mappings()}
+        receipts = []
+        for path in sorted(self.jobs_root.glob("*/executions/*/scratch/*.publication.json")):
+            if self.stop.is_set():
+                return
+            fields = {"receipt": path.relative_to(root).as_posix()}
+            try:
+                values, final = read_publication_receipt(root, path)
+            except (ValueError, OSError, RuntimeError) as exc:
+                LOG.warning("clip_publication_receipt_retained", extra={"fields": {
+                    **fields, "reason": "unreadable_or_invalid_receipt", "error_type": type(exc).__name__,
+                }})
+                continue
+            receipts.append((fields, values, final))
+
+        receipt_counts = Counter(values["id"] for _, values, _ in receipts)
+        for fields, values, final in receipts:
+            if self.stop.is_set():
+                return
+            if receipt_counts[values["id"]] > 1:
+                LOG.warning("clip_publication_receipt_retained", extra={"fields": {
+                    **fields, "reason": "ambiguous_clip_id_across_receipts",
+                }})
+                continue
+            if known.get(values["file_path"]) == values:
+                continue
+            try:
+                if not verify_publication(root, final, values, self.stop):
+                    raise ValueError("final_size_or_hash_mismatch")
+                if self.queue.recover_clip(values):
+                    LOG.info("clip_publication_recovered", extra={"fields": {**fields, "clip_id": values["id"]}})
+                known[values["file_path"]] = values
+            except ProcessCancelled:
+                return
+            except (ValueError, IntakeError, OSError) as exc:
+                reason = str(exc) if type(exc) is ValueError else "final_file_unavailable_or_unconfined"
+                LOG.warning("clip_publication_receipt_retained", extra={"fields": {
+                    **fields, "reason": reason, "error_type": type(exc).__name__,
+                }})
+
+        observed = {path.relative_to(root).as_posix() for path in clips.iterdir() if path.is_file()}
+        for item in sorted(observed ^ known.keys()):
+            LOG.warning("clip_artifact_needs_reconciliation", extra={"fields": {"artifact": item}})
 
     def run(self):
         self.jobs_root = phase_b_directory(self.storage.root, "jobs")

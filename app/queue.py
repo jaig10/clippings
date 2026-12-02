@@ -155,9 +155,34 @@ class Queue:
             execution = row(session, "SELECT status FROM engine_executions WHERE id=:id", id=claim.execution["id"])
             if execution["status"] != "VALIDATING":
                 raise RuntimeError("Clip registration requires a validating execution.")
-            names = ", ".join(values)
-            bindings = ", ".join(f":{name}" for name in values)
-            session.execute(text(f"INSERT INTO clips ({names}) VALUES ({bindings})"), values)
+            self._insert_clip(session, values)
+
+    def recover_clip(self, values):
+        with self.fenced() as session:
+            execution = row(session, """
+                SELECT j.id AS job_id, s.id AS source_id, e.engine_key, e.started_at
+                FROM engine_executions e
+                JOIN processing_jobs j ON j.id = e.job_id
+                JOIN sources s ON s.id = j.source_id
+                WHERE e.id = :id
+            """, id=values["execution_id"])
+            if (execution is None or execution["started_at"] is None
+                    or any(execution[key] != values[key] for key in ("job_id", "source_id", "engine_key"))):
+                raise ValueError("receipt_database_relationship_mismatch")
+            existing = rows(session, "SELECT * FROM clips WHERE id=:id OR file_path=:path",
+                            id=values["id"], path=values["file_path"])
+            if existing:
+                if len(existing) != 1 or dict(existing[0]) != values:
+                    raise ValueError("clip_id_or_path_conflict")
+                return False
+            self._insert_clip(session, values)
+            return True
+
+    @staticmethod
+    def _insert_clip(session, values):
+        names = ", ".join(values)
+        bindings = ", ".join(f":{name}" for name in values)
+        session.execute(text(f"INSERT INTO clips ({names}) VALUES ({bindings})"), values)
 
     def has_clips(self, job_id):
         with self.db.read() as session:
