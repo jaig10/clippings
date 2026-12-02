@@ -14,7 +14,7 @@
 | Hash, metadata and duplicate handling | Both records persisted READY, dimensions, duration, codec and stream presence. Live duplicate returned 200 with the original source ID. Two concurrent identical requests in the automated suite returned 201 and 200 with the same ID and one managed file. |
 | Limits, disk pressure and invalid media | Tests checked declared-size and chunked overages (413), disk preflight and simulated disk-full writes (507), empty uploads, and actual FFprobe rejection of invalid bytes. Live invalid media returned 422. The disk tests simulated low space without filling the workstation volume. |
 | Interruption and path safety | Tests verified that an interrupted stream leaves no temporary file, a failed atomic publication retains its staged copy, and traversal, out-of-root imports, UNC paths and cross-origin writes are rejected. Live out-of-root import returned 403. The live temp directory held zero incomplete uploads. |
-| Automated suite | **9 passed** with FFmpeg and FFprobe 9.1 Essentials. Starlette emitted one test-client dependency deprecation warning about httpx. |
+| Automated suite | **12 passed** with FFmpeg and FFprobe 9.1 Essentials after the startup correction. Starlette emitted one test-client dependency deprecation warning about httpx. |
 | Implementation boundary | The [consolidated LLD v0.2.1](LLD.md) retains the Phase B idempotency index contract. Phase A uses raw streaming, managed Windows storage, a SQL versioned migration and local source routes. Engine execution, YouTube acquisition, comparison, evaluation and publishing belong to later phases. |
 
 ## Reproduce
@@ -22,6 +22,10 @@
 Follow the [Windows startup instructions](../README.md#run-phase-a-on-windows). For isolation, set `CLIPPINGS_DATA_DIR` to an empty directory on a local drive and use an explicit `CLIPPINGS_IMPORT_ROOTS` JSON array containing a test directory. Set `CLIPPINGS_FFPROBE_PATH` to the absolute binary path and optionally set `CLIPPINGS_PORT=18080`. The launcher sets `TEMP` and `TMP` to the managed temporary directory. Upload the synthetic bridge MP4 from the [Phase 1B evidence archive](../evidence/phase-1b-review-evidence.zip), then register a different valid file under the allowed directory. A repeated byte-identical submission should return the existing record. Check the stored files beneath `data/sources/<id>/` and issue `PRAGMA integrity_check` on `app.db`.
 
 Validation used FastAPI 0.165.0, Uvicorn 0.55.0, SQLAlchemy 2.1.9, Python 3.13.5, and SQLite as bundled with Python. Use the [tests](../tests/test_phase_a.py) with real FFmpeg/FFprobe for an automated replay.
+
+## FFprobe startup correction
+
+The independent review of `d57a836` identified one required change. Startup now checks the configured FFprobe path and runs a five-second-bounded `-version` command. The real Windows launcher exited with code 3 for both a missing file and a non-executable file, with a configuration diagnostic and no listener or migrated database. With a valid executable it started successfully, reported healthy, reopened both persisted sources, and returned HTTP 200 for a duplicate upload. Runtime FFprobe timeout still returns `MEDIA_VALIDATION_TIMEOUT` and removes the incomplete staging file. The suite reran the existing valid and invalid media tests and added three focused cases.
 
 ## Git handoff
 

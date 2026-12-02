@@ -196,6 +196,18 @@ def stage_source(storage: Storage, name: str, expected: int | None = None):
         stage.cleanup()
 
 
+def verify_ffprobe(executable: Path):
+    message = "FFprobe is unavailable. Set CLIPPINGS_FFPROBE_PATH to a usable local FFprobe executable."
+    try:
+        if not local_absolute(executable) or not executable.is_file():
+            raise RuntimeError(message)
+        version = subprocess.run([str(executable), "-version"], capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(message) from exc
+    if version.returncode or not version.stdout.startswith(b"ffprobe version "):
+        raise RuntimeError(message)
+
+
 def probe(stage: StagedSource) -> dict:
     settings = stage.storage.settings.media
     command = [

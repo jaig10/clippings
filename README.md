@@ -22,7 +22,7 @@ $env:CLIPPINGS_FFPROBE_PATH = 'D:/tools/ffmpeg/bin/ffprobe.exe'
 & ./.venv/Scripts/python.exe -m app
 ```
 
-Set `CLIPPINGS_FFPROBE_PATH` to the actual executable. Open `http://127.0.0.1:8080/`. The health endpoint is `/api/v1/health`. Press Ctrl+C in the launch terminal to shut down.
+Set `CLIPPINGS_FFPROBE_PATH` to the absolute path of the actual executable. Startup runs a bounded `ffprobe -version` check and fails if the configured tool is missing or unusable. Open `http://127.0.0.1:8080/`. The health endpoint is `/api/v1/health`. Press Ctrl+C in the launch terminal to shut down.
 
 Application data defaults to `D:/youtube-clippings/data`. To configure local import, copy [the example YAML](config/settings.example.yaml) to `config/settings.local.yaml`, set `storage.allowed_import_roots` to existing local directories, and set `CLIPPINGS_CONFIG` to that YAML path before launching. With an empty allowlist, uploads work and local-path registration is closed. `CLIPPINGS_DATA_DIR` and `CLIPPINGS_PORT` allow an isolated test data root and port. The data root must be an absolute local path.
 

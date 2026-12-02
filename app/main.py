@@ -15,7 +15,7 @@ from starlette.requests import ClientDisconnect
 
 from .database import Database
 from .diagnostics import IntakeError, configure_logging
-from .intake import StagedSource, Storage, copy_import, register, stage_source
+from .intake import StagedSource, Storage, copy_import, register, stage_source, verify_ffprobe
 from .settings import Settings, load_settings
 
 Category = Literal["podcast", "gaming", "sports", "educational", "talking_head", "other", "unknown"]
@@ -54,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(api: FastAPI):
         configure_logging(settings.app.log_level)
+        await run_in_threadpool(verify_ffprobe, settings.media.ffprobe_path)
         storage = Storage(settings)
         api.state.storage = storage
         db = Database(storage.root / "app.db")

@@ -26,7 +26,7 @@ def settings(tmp_path):
         "app": {"data_dir": tmp_path / "data"},
         "storage": {"allowed_import_roots": [imports], "minimum_free_space_gib": 0},
         "uploads": {"max_upload_bytes": 1000000},
-        "media": {"ffprobe_path": os.environ.get("CLIPPINGS_TEST_FFPROBE", "ffprobe")},
+        "media": {"ffprobe_path": os.environ.get("CLIPPINGS_TEST_FFPROBE") or shutil.which("ffprobe") or tmp_path / "ffprobe.exe"},
     })
 
 
@@ -47,7 +47,34 @@ def media(settings):
 
 
 def make_client(settings):
+    if not settings.media.ffprobe_path.is_file():
+        pytest.skip("Set CLIPPINGS_TEST_FFPROBE to an absolute FFprobe executable path.")
     return TestClient(create_app(settings), base_url="http://127.0.0.1:8080")
+
+
+@pytest.mark.parametrize("present", [False, True], ids=["missing", "invalid-executable"])
+def test_startup_rejects_unusable_ffprobe(settings, tmp_path, present):
+    path = tmp_path / "invalid-ffprobe.exe"
+    if present:
+        path.write_text("not an executable", encoding="utf-8")
+        path.chmod(0o700)
+    settings.media.ffprobe_path = path
+    with pytest.raises(RuntimeError, match="FFprobe is unavailable"), TestClient(
+        create_app(settings), base_url="http://127.0.0.1:8080",
+    ):
+        pytest.fail("Unusable FFprobe must prevent startup.")
+    assert not (settings.app.data_dir / "app.db").exists()
+
+
+def test_runtime_probe_timeout_remains_typed(settings, media, monkeypatch):
+    with make_client(settings) as client:
+        def timeout(*args, **kwargs):
+            raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+        monkeypatch.setattr(intake.subprocess, "run", timeout)
+        response = upload(client, (media / "red.mp4").read_bytes())
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "MEDIA_VALIDATION_TIMEOUT"
+        assert not list((settings.app.data_dir / "tmp").iterdir())
 
 
 def upload(client, contents, name="video.mp4"):
