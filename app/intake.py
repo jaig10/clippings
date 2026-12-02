@@ -210,22 +210,30 @@ def verify_ffprobe(executable: Path):
 
 def probe(stage: StagedSource) -> dict:
     settings = stage.storage.settings.media
-    command = [
-        str(settings.ffprobe_path), "-v", "error", "-protocol_whitelist", "file",
-        "-format_whitelist", FORMATS[stage.extension], "-show_entries",
-        "format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate:stream_disposition=attached_pic",
-        "-of", "json", str(stage.path),
-    ]
+    command = probe_command(settings.ffprobe_path, stage.path, stage.extension)
     try:
         result = subprocess.run(command, capture_output=True, timeout=settings.probe_timeout_seconds)
     except subprocess.TimeoutExpired as exc:
         raise IntakeError("MEDIA_VALIDATION_TIMEOUT", "FFprobe timed out validating the video.", 422) from exc
     except OSError as exc:
         raise IntakeError("MEDIA_TOOL_UNAVAILABLE", "The configured FFprobe executable could not start.", 503) from exc
+    if result.returncode != 0:
+        raise IntakeError("INVALID_MEDIA", "FFprobe could not validate a video stream and duration.", 422)
+    return parse_probe(result.stdout)
+
+
+def probe_command(executable, path, extension):
+    return [
+        str(executable), "-v", "error", "-protocol_whitelist", "file",
+        "-format_whitelist", FORMATS[extension], "-show_entries",
+        "format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate:stream_disposition=attached_pic",
+        "-of", "json", str(path),
+    ]
+
+
+def parse_probe(output):
     try:
-        if result.returncode != 0:
-            raise ValueError
-        metadata = json.loads(result.stdout)
+        metadata = json.loads(output)
         video = next(
             s for s in metadata["streams"]
             if s["codec_type"] == "video" and not s.get("disposition", {}).get("attached_pic")

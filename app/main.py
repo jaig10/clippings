@@ -16,6 +16,8 @@ from starlette.requests import ClientDisconnect
 from .database import Database
 from .diagnostics import IntakeError, configure_logging
 from .intake import StagedSource, Storage, copy_import, register, stage_source, verify_ffprobe
+from .job_api import api as job_routes
+from .jobs import JobView, list_jobs
 from .settings import Settings, load_settings
 
 Category = Literal["podcast", "gaming", "sports", "educational", "talking_head", "other", "unknown"]
@@ -71,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             LOG.info("application_stopped")
 
     api = FastAPI(title="YouTube Clippings", lifespan=lifespan)
+    api.include_router(job_routes)
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"],
                        www_redirect=False)
     api.mount("/assets", StaticFiles(directory=UI), name="assets")
@@ -121,10 +124,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def source(request: Request, source_id: str):
         return get_source(request, source_id)
 
-    @api.get("/api/v1/sources/{source_id}/jobs")
+    @api.get("/api/v1/sources/{source_id}/jobs", response_model=list[JobView])
     def source_jobs(request: Request, source_id: str):
         get_source(request, source_id)
-        return []
+        return list_jobs(request.app.state.db, source_id)
 
     @api.post("/api/v1/sources/upload", response_model=Source, status_code=201)
     async def upload(
