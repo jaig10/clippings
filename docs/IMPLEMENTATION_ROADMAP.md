@@ -5,8 +5,8 @@
 **Version:** 1.0.0  
 **Last updated:** 2026-12-03  
 **Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
-**Current accepted implementation:** Phase B2, commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0`  
-**Next authorized phase:** Phase C — Clips Kitty adapter
+**Current accepted implementation:** Phase C, commit `26183b9461cef06ed7090d3249e19531d9831e99`  
+**Next authorized phase:** Phase D — OpenShorts adapter (provenance gate first)
 
 ---
 
@@ -70,8 +70,8 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 | Phase A | Application foundation | **ACCEPTED**; commit `45f42cbefaa6a37b83251114690b0e0cafe920bb` |
 | Phase B | Durable jobs, Runner and common clip pipeline | **ACCEPTED**; commit `3290413650e6ffd5d640780c85a51aca76a6e09c` |
 | Phase B2 | Asynchronous YouTube ingestion | **ACCEPTED**; commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0` |
-| Phase C | Clips Kitty adapter | **AUTHORIZED — NEXT**; contract gate in LLD Section 23 must be resolved before adapter implementation |
-| Phase D | OpenShorts adapter | Not authorized |
+| Phase C | Clips Kitty adapter | **ACCEPTED**; commit `26183b9461cef06ed7090d3249e19531d9831e99` |
+| Phase D | OpenShorts adapter | **AUTHORIZED — NEXT**; resolve LLD Section 23 / 10.2 provenance gate before adapter implementation |
 | Phase E | Comparison and evaluation | Not authorized |
 | Phase F | Optional SupoClip adapter | Not authorized |
 
@@ -80,6 +80,8 @@ Phase A acceptance was based on independent source review of commit `45f42cbefaa
 Phase B was accepted on 2026-12-03 at commit `3290413650e6ffd5d640780c85a51aca76a6e09c`. The reviewer inspected the two corrections and the submitted native Windows results, and authorized Phase B2 as the next phase. Determination: Focused Phase B closure review.
 
 Phase B2 was accepted on 2026-12-03 at commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0`. The reviewer inspected the P1 crash-atomic finalization & P2 Windows child-kill closures, `youtube_download` source_type enforcement, migration `004` v3->v4 upgrade safety, and submitted 33-test & live E2E evidence, and authorized Phase C — Clips Kitty adapter — subject to resolving the LLD Section 23 contract gate first.
+
+Phase C was accepted on 2026-12-03 at commit `26183b9461cef06ed7090d3249e19531d9831e99`. The reviewer inspected the Clips Kitty contract memo (`8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672`), adapter/Runner/process supervision changes, 37-test suite results, and real local-source vertical clip validation, and authorized Phase D — OpenShorts adapter — subject to resolving and submitting the LLD Section 23 / 10.2 OpenShorts provenance gate before adapter implementation.
 
 Do not redo an accepted phase or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
 
@@ -300,18 +302,15 @@ Completion requires a final independent review of the integrated application. Ph
 
 ## 11. Immediate instruction
 
-**Phase B2 — Asynchronous YouTube ingestion — is accepted at commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0`. The next authorized phase is Phase C — Clips Kitty adapter.**
+**Phase C — Clips Kitty adapter — is accepted at commit `26183b9461cef06ed7090d3249e19531d9831e99`. The next authorized phase is Phase D — OpenShorts adapter.**
 
 The implementation LLM must:
 
-1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` (Sections 10.1, Phase C, and 23), this roadmap, and inspect the current repository/working tree.
-2. Confirm that HEAD contains the accepted Phase B2 implementation `7cf56404b60a96fbde2159ac19e198a831c0f4a0` or a legitimate descendant.
-3. Resolve the Clips Kitty contract gate in LLD Section 23 first (verify exact tested engine revision/checkout, confirm actual startup, health, task submission, polling, cancellation, export, re-indexing, and shutdown behaviour, and establish port and lifecycle ownership) before writing adapter code.
-4. Implement only Phase C through the existing Phase B pipeline.
-5. Run focused tests and real local-source integration checks for the Phase C acceptance gate.
-6. Commit the work and submit the complete report from Section 7, then stop and wait for independent validation.
-
-Do not start Phase D (OpenShorts), Phase E (comparison/evaluation), Phase F (SupoClip), automatic editorial evaluation, publishing, or analytics during Phase C.
+1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` (Sections 10.2, Phase D, and 23), this roadmap, and inspect the current repository/working tree.
+2. Confirm that HEAD contains the accepted Phase C implementation `26183b9461cef06ed7090d3249e19531d9831e99` or a legitimate descendant.
+3. Resolve the OpenShorts provenance gate in LLD Section 23 and Section 10.2 first (reconcile exact upstream base commit, reviewed port commit, resulting patched tree, patch SHA-256, pinned Windows CLI profile, process ownership, cancellation, and cleanup behaviour) and submit that provenance evidence before implementing adapter code.
+4. Once the provenance gate is satisfied, implement only Phase D through the same Phase B normalization and validation pipeline.
+5. Do not start Phase E (comparison/evaluation), Phase F (SupoClip), automatic editorial evaluation, publishing, or analytics during Phase D.
 
 ---
 
