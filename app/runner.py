@@ -126,6 +126,11 @@ class Runner:
                 self.queue.transition(claim, "INTERRUPTED", "INTERRUPTED",
                                       error=("INTERRUPTED", "Runner stopped."), elapsed=elapsed)
         except (IntakeError, ProcessTimedOut, OSError) as exc:
+            if isinstance(exc, OSError):
+                LOG.error("runner_execution_system_error", extra={"fields": {
+                    "job_id": claim.job["id"], "execution_id": claim.execution["id"],
+                    "errno": exc.errno, "winerror": getattr(exc, "winerror", None),
+                }})
             if self.queue.cancel_pending(claim.job["id"]):
                 self.queue.transition(claim, "CANCELLING", "CANCELLING")
                 self.queue.transition(claim, "CANCELLED", "CANCELLED",

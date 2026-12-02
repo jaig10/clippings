@@ -20,7 +20,7 @@ from app.intake import Storage
 from app.jobs import row
 from app.main import create_app
 from app.operations import start
-from app.processes import prior_process_alive, runner_lock, RunnerLockBusy
+from app.processes import prior_process_alive, run_owned, runner_lock, RunnerLockBusy
 from app.queue import LeaseUnavailable, Queue, StaleLease
 from app.runner import Runner
 from app.settings import Settings
@@ -105,6 +105,38 @@ def wait_terminal(client, job_id):
         value = client.get(f"/api/v1/jobs/{job_id}").json()
         return value if value["finished_at"] else None
     return poll(terminal)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing contention")
+def test_owned_bootstrap_retries_transient_file_contention(tmp_path, monkeypatch):
+    import sys
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    access = {"ready": 0, "journal": 0}
+    original_read = Path.read_text
+    original_open = Path.open
+
+    def transient_read(path, *args, **kwargs):
+        if path.name == "fixture.ready" and path.is_file() and not access["ready"]:
+            access["ready"] += 1
+            raise PermissionError(13, "test sharing violation", None, 32)
+        return original_read(path, *args, **kwargs)
+
+    def transient_open(path, *args, **kwargs):
+        if path.name == "processes.jsonl" and args == ("a",) and not access["journal"]:
+            access["journal"] += 1
+            raise PermissionError(13, "test sharing violation", None, 32)
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", transient_read)
+    monkeypatch.setattr(Path, "open", transient_open)
+    code, output = run_owned([sys.executable, "-c", "print('owned')"], logs, "fixture", 10, Event(), 5, lambda: None)
+    assert code == 0 and output.read_text().strip() == "owned"
+    assert access == {"ready": 1, "journal": 1}
+    events = [json.loads(line) for line in (logs / "processes.jsonl").read_text().splitlines()]
+    assert [event["event"] for event in events] == ["started", "cleaned"]
+    assert events[-1]["active_processes"] == 0
 
 
 def test_migrates_existing_phase_a_database(tmp_path):
