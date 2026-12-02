@@ -1,0 +1,314 @@
+# Implementation Roadmap
+
+**Project:** YouTube Shorts Clipping & Evaluation Platform  
+**Document status:** Execution contract  
+**Version:** 1.0.0  
+**Last updated:** 2026-12-03  
+**Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
+**Current accepted implementation:** Phase A, commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`  
+**Next authorized phase:** Phase B — Durable jobs, runner and common clip pipeline
+
+---
+
+## 1. Purpose
+
+This document is the single execution roadmap for the implementation LLM. It describes the complete path from the accepted foundation to the initial usable application.
+
+The implementation LLM must use this roadmap together with `AGENTS.md`, `docs/HLD.md`, and `docs/LLD.md`. It must not reinterpret, replace, or silently amend those approved design documents.
+
+The workflow is deliberately gated:
+
+**Implement one phase → submit evidence → independent review → explicit acceptance → next phase.**
+
+The implementation LLM may prepare a proposal for a later phase, but it must not start that phase until the user has received an explicit `ACCEPTED` determination authorizing it.
+
+## 2. Product goal
+
+Build a practical, personal, local-first YouTube clipping application for Windows. A user should be able to add a video, run one or more existing clipping engines, retain and inspect the generated clips, compare results, and evaluate clip quality through a simple local browser UI.
+
+The application orchestrates existing engines; it does not build a new clipping model.
+
+The main application is responsible for:
+
+- Safe source registration, storage, hashing and metadata.
+- Durable jobs and a single background Runner.
+- Engine execution and lifecycle orchestration through replaceable adapters.
+- Common output normalization, technical validation and persistence.
+- Comparing outputs from the same source.
+- Editorial evaluation and optional human feedback.
+- Keeping execution provenance and useful failure evidence.
+
+### Product principles
+
+1. Preserve every technically valid clip, even if its editorial quality is weak.
+2. Technical failure and editorial quality are separate. Fallback is for technical failure only.
+3. Compare engines using the same source bytes and retain each engine's independent result.
+4. Do not claim that an editorial score predicts virality or views.
+5. Keep the system local-first, low-cost and proportionate to a personal project.
+6. Do not introduce distributed infrastructure or unnecessary services.
+7. Do not publish to YouTube or integrate YouTube Analytics in the initial release.
+
+## 3. Authority and document hierarchy
+
+Read these documents before every phase:
+
+1. `AGENTS.md` — implementation conduct and repository rules.
+2. `docs/HLD.md` — accepted architecture and product boundaries.
+3. `docs/LLD.md` — detailed contracts, schemas, API and phase gates.
+4. This document — phase order, authorization state and submission loop.
+5. Existing code and tests — actual implementation behaviour.
+
+If these documents conflict, stop and report the exact conflict. Do not silently choose one or rewrite approved design decisions. A required design correction must be submitted as a narrowly scoped proposal and approved before implementation.
+
+This roadmap does not supersede the LLD. The LLD remains authoritative for technical details and acceptance gates.
+
+## 4. Current project state
+
+| Phase | Scope | Status |
+|---|---|---|
+| Phase 1 feasibility | Three-engine smoke test and integration feasibility | Accepted; evidence commit `4e5d37c4c84bea6507669cabb1d32a2f27ac370a` |
+| Phase A | Application foundation | **ACCEPTED**; commit `45f42cbefaa6a37b83251114690b0e0cafe920bb` |
+| Phase B | Durable jobs, Runner and common clip pipeline | **AUTHORIZED — NEXT** |
+| Phase B2 | Asynchronous YouTube ingestion | Not authorized |
+| Phase C | Clips Kitty adapter | Not authorized |
+| Phase D | OpenShorts adapter | Not authorized |
+| Phase E | Comparison and evaluation | Not authorized |
+| Phase F | Optional SupoClip adapter | Not authorized |
+
+Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
+
+Do not redo Phase A or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
+
+## 5. Phase execution sequence
+
+Phases must be completed in this order. A phase may be split into small internal tasks, but its external acceptance gate remains a single gate unless the reviewer explicitly authorizes staged acceptance.
+
+### Phase B — Durable jobs, Runner and common clip pipeline
+
+**Objective:** Establish reliable job execution and a reusable clip pipeline before integrating any clipping engine.
+
+**Scope:**
+- Job and engine-execution state machines and legal transitions.
+- Durable SQLite queue claiming and single-Runner lease.
+- Lease heartbeat, fencing and stale-owner write protection.
+- Cancellation propagation and bounded process supervision.
+- Startup recovery/reconciliation after interruption.
+- Runner/API operational start and stop scripts.
+- Common clip normalization contract.
+- FFprobe metadata inspection and FFmpeg full-decode validation.
+- Clip metadata persistence and atomic artifact publication.
+- Windows filesystem replacement retry behaviour.
+- Controlled fixture workflow that exercises the pipeline without a real clipping engine.
+
+**Explicitly out of scope:** Clips Kitty/OpenShorts/SupoClip adapters, YouTube URL ingestion, automatic editorial evaluation, publishing and analytics.
+
+**Acceptance gate:** A controlled fixture workflow can be queued and executed by the single Runner; a clip is normalized, validated, persisted and atomically published; interruption/restart reconciliation works; cancellation and lease fencing are demonstrated; evidence and logs are retained.
+
+**Required submission evidence:** exact commit SHA; schema/migration changes; state-transition tests; Runner lease/heartbeat/fencing evidence; cancellation/process cleanup evidence; restart/reconciliation evidence; FFprobe/FFmpeg validation output; persisted clip and filesystem evidence; focused test output; known limitations.
+
+### Phase B2 — Asynchronous YouTube ingestion
+
+**Objective:** Allow a YouTube URL to become a durable source without holding an HTTP request open.
+
+**Scope:**
+- Durable `source_ingestions` table and state transitions.
+- Queue ingestion work through the existing single Runner/lease; do not introduce a second worker system.
+- Validate supported YouTube URL forms and hosts.
+- Run configured yt-dlp as a bounded child process.
+- Support cancellation and restart reconciliation.
+- Hash, probe and publish the downloaded source through the existing source-management path.
+- Ingestion status API and minimal UI status.
+
+**Acceptance gate:** The URL request returns promptly with an ingestion identifier; the Runner completes or fails the task; source hashing, probing and publication are durable; cancellation and restart behaviour are evidenced.
+
+**Explicitly out of scope:** Engine execution, publishing, analytics and a separate ingestion service.
+
+### Phase C — Clips Kitty adapter
+
+**Objective:** Integrate the Phase 1-qualified Clips Kitty local API profile through the common pipeline.
+
+**Scope:**
+- Resolve and verify the exact tested engine revision and checkout.
+- Confirm actual service startup, health, task submission, polling, cancellation, output inventory/export and shutdown contracts.
+- Assign and verify loopback port/lifecycle ownership.
+- Implement the adapter and bounded process/service supervision.
+- Capture immutable engine/adapter/configuration provenance and raw response/log evidence.
+- Normalize and validate every candidate through the Phase B pipeline.
+- Preserve valid outputs even when editorially weak.
+
+**Gate dependency:** Resolve the Clips Kitty contract gate in LLD Section 23 before adapter implementation. Do not invent undocumented endpoints or lifecycle behaviour.
+
+**Acceptance gate:** A real local source produces at least one technically validated and persisted clip through the existing Phase B pipeline. Failure, timeout, cancellation and cleanup paths are evidenced. If the engine cannot meet the gate, report it as unavailable/deferred; do not weaken the common pipeline.
+
+### Phase D — OpenShorts adapter
+
+**Objective:** Integrate the qualified native Windows CLI profile without compromising provenance or the common pipeline.
+
+**Scope:**
+- Reconcile the exact tested port commit, upstream base, reviewed patch, resulting tree and patch SHA-256.
+- Verify pinned revision and patch before execution; fail closed on mismatch.
+- Execute the qualified bounded Windows CLI profile.
+- Collect raw output, sidecar metadata and useful logs.
+- Preserve transcript source/provenance and engine configuration snapshot.
+- Normalize and validate through the Phase B pipeline.
+- Ensure process-tree cancellation and cleanup.
+
+**Gate dependency:** Resolve the OpenShorts provenance item in LLD Section 23 before adapter implementation. Do not treat different commit references as interchangeable without repository evidence.
+
+**Acceptance gate:** A real local source produces a technically validated and persisted clip through the same common pipeline; provenance, timeout, failure, cancellation and cleanup evidence are submitted.
+
+### Phase E — Comparison and evaluation
+
+**Objective:** Make the application useful for reviewing and comparing clips, not merely generating files.
+
+**Scope:**
+- Compare, Fallback and Shadow mode semantics from the LLD.
+- Independent execution outcomes and partial-result retention.
+- Candidate grouping by source-time overlap where reliable timestamps exist.
+- Clip browse/playback and comparison UI.
+- HTTP byte-range playback and path-confined media access.
+- Blind-review sessions with opaque clip identities and no engine-identity leakage.
+- Six-criterion editorial rubric and server-computed weighted score.
+- Engineering-performance summaries kept separate from editorial quality.
+- Evaluation persistence, including separate normal and blind contexts.
+
+**Automatic evaluation product requirement:** The intended product experience is that the system helps identify and rank promising clips automatically; users should not have to manually score every clip to discover candidates. The LLD currently defines the six-criterion rubric and manual evaluation workflow but does not fully specify an automated evaluator. Therefore, before implementing automated scoring, submit a focused implementation decision covering evaluator approach, required inputs (transcript and visual/audio evidence), output schema, prompt/model/provider configuration, cost/privacy implications, calibration and failure behaviour. Keep this decision within Phase E; do not restart the HLD/LLD approval cycle. Automatic scores must be presented as estimated editorial quality, not virality prediction. Human review remains optional feedback/quality control. Low scores must never delete technically valid clips or trigger technical fallback.
+
+**Acceptance gate:** End-to-end comparison preserves all technically valid outputs; the user can browse and play clips, compare candidates, and complete a blind review without identity leakage; evaluation scores are persisted and server-computed. Any automated evaluator included in the release must have its own validation evidence and clearly communicate uncertainty.
+
+### Phase F — Optional SupoClip adapter
+
+**Objective:** Add SupoClip only as an optional externally hosted Linux-backed engine after the native application is stable.
+
+**Scope:**
+- Configure an explicit external Linux endpoint.
+- Confirm actual API, authentication, task lifecycle, polling, retrieval and cancellation semantics.
+- HTTPS by default; explicit opt-in for insecure transport only if the LLD permits it.
+- Upload/submit source and retrieve results.
+- Preserve remote execution provenance and diagnostics.
+- Route outputs through the same local normalization and validation pipeline.
+- Ensure missing/unavailable SupoClip never blocks local engines.
+
+**Acceptance gate:** A configured endpoint passes an independent integration test, produces a validated persisted clip, and has documented limitations. If no endpoint is configured, the application must remain fully usable without SupoClip.
+
+## 6. Global engineering rules
+
+These rules apply to every phase:
+
+- One authorized phase at a time. No speculative implementation of later phases.
+- Keep the working tree and existing behaviour safe; inspect Git status and current HEAD before changes.
+- Do not overwrite user changes or rewrite unrelated files.
+- Keep changes small and aligned with the existing codebase.
+- Do not add dependencies, services, abstractions or configuration knobs without a concrete need.
+- Do not change approved API contracts, schema semantics, state machines or architecture without raising the conflict first.
+- Use focused tests and runtime checks proportional to the change. TDD is useful but not mandatory for every edit.
+- Do not claim a test passed unless it was actually run; distinguish automated test output, manual runtime evidence and static inspection.
+- Never fabricate logs, hashes, commit SHAs, screenshots, media outputs or engine results.
+- Do not run real engine workloads during Phase B; use controlled fixtures.
+- Keep secrets and machine-specific private values out of Git.
+- Preserve raw engine outputs, logs and provenance when later engine phases begin.
+- Never discard a technically valid clip solely due to a low editorial score.
+- Never trigger Fallback because an output is editorially weak.
+- Keep API request handlers responsive; long-running work belongs to the Runner.
+- Maintain the local-first/no-paid-subscription baseline. Any optional external model/API cost must be explicit and disabled/configurable by default.
+- Do not add YouTube publishing or Analytics functionality to the initial release.
+
+## 7. Mandatory phase submission format
+
+At the end of each phase, stop implementation and submit a concise, evidence-backed report containing:
+
+1. **Phase and determination requested.**
+2. **Repository and branch; exact base and resulting commit SHA.**
+3. **Git status** and confirmation whether the working tree is clean.
+4. **Summary of implemented behaviour**, mapped to the phase scope.
+5. **Changed files** with a short reason for each.
+6. **Tests actually run**, exact commands and pass/fail counts.
+7. **Runtime evidence** for behaviour that cannot be established by unit tests.
+8. **Persistence/artifact evidence**, where applicable (database rows, paths, hashes, FFprobe output).
+9. **Failure-path evidence** (timeout, cancellation, invalid input, restart, cleanup) relevant to the phase.
+10. **Known limitations, deferred items and deviations** from the LLD/roadmap.
+11. **Confirmation that no later phase was started.**
+
+Do not mark a phase accepted in the report. Request independent validation.
+
+## 8. Independent validation and authorization protocol
+
+After submission, the implementation LLM must stop. The reviewer will inspect the exact commit and relevant files, evaluate evidence, and return one of these outcomes:
+
+### ACCEPTED
+
+- The phase's required behaviour and acceptance gate are satisfied.
+- No unresolved blocking defects remain.
+- The reviewer identifies the accepted commit SHA.
+- The reviewer explicitly names the next authorized phase.
+
+Only this outcome authorizes progression.
+
+### CHANGES_REQUESTED
+
+- One or more defects, missing evidence or unmet acceptance criteria remain.
+- The reviewer lists findings with severity and exact remediation/evidence required.
+- The implementation LLM may work only on those corrections within the current phase.
+- The next phase remains unauthorized.
+
+### HOLD / INSUFFICIENT_EVIDENCE
+
+- The submitted evidence is inadequate to make a reliable determination, or a material dependency/contract is unresolved.
+- The implementation LLM must provide the requested evidence or resolve the named gate.
+- No later phase may begin.
+
+A successful unit-test suite alone does not automatically mean a phase is accepted. Conversely, do not demand unrelated full-system tests when focused evidence is sufficient.
+
+The reviewer must distinguish what was independently inspected or executed from what is only reported by the implementation LLM.
+
+## 9. Progress ledger maintenance
+
+After each accepted phase, update the table in Section 4 with:
+
+- Status = `ACCEPTED`.
+- Accepted commit SHA.
+- Short reference to the review determination, if available.
+- The next authorized phase.
+
+The implementation LLM may update this roadmap's progress ledger only after receiving the reviewer's explicit acceptance. It must not self-approve, pre-mark a phase complete, or change the next authorized phase.
+
+Do not rewrite historical acceptance records. Add a dated entry to the ledger if a correction or later regression requires clarification.
+
+## 10. Initial release definition of done
+
+The initial release is complete when:
+
+- The native API and Runner start/stop locally without requiring Docker, WSL2, PostgreSQL, Redis or distributed infrastructure.
+- Source upload/local registration and asynchronous YouTube ingestion work safely and persist across restart.
+- SHA-256 source identity and duplicate handling work.
+- Durable jobs, single-Runner lease/fencing, cancellation and restart reconciliation work.
+- Clips Kitty and OpenShorts use their verified qualified profiles or report clear unavailable status.
+- SupoClip remains optional and cannot block native engines.
+- All engine outputs use the shared normalization, validation and atomic publication pipeline.
+- Compare, Fallback and Shadow follow the LLD semantics and preserve partial successes.
+- Clip browsing, playback, comparison and blind review work without identity leakage.
+- Editorial and engineering evaluation remain separate; evaluation data is persisted.
+- Automatic editorial assessment is implemented only with a documented and validated Phase E decision; it does not claim to predict virality or discard valid clips.
+- Logs, provenance, cancellation and failure diagnostics are usable.
+- The LLD Section 22 initial-release acceptance criteria are satisfied or any explicitly deferred item has a reviewed disposition.
+
+Completion requires a final independent review of the integrated application. Phase F may be recorded as intentionally deferred if no Linux endpoint is configured; the native application must remain complete and usable without it.
+
+## 11. Immediate instruction
+
+**The only currently authorized work is Phase B — Durable jobs, Runner and common clip pipeline.**
+
+The implementation LLM must:
+
+1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md`, this roadmap, and inspect the current repository/working tree.
+2. Confirm that HEAD contains the accepted Phase A implementation `45f42cbefaa6a37b83251114690b0e0cafe920bb` or a legitimate descendant.
+3. Implement only Phase B.
+4. Run focused tests and controlled fixture/runtime checks for the Phase B acceptance gate.
+5. Commit the work and submit the complete report from Section 7.
+6. Stop and wait for independent validation.
+
+Do not implement Phase B2, any engine adapter, automatic editorial evaluation, publishing or analytics during this phase.
+
+---
+
+**End of Implementation Roadmap v1.0.0**
