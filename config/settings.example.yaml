@@ -13,6 +13,16 @@ uploads:
   stream_to_data_tmp: true
   spool_directory: null  # Defaults to <data_dir>/tmp
 media:
+  ffmpeg_path: D:/tools/ffmpeg/bin/ffmpeg.exe
   ffprobe_path: D:/tools/ffmpeg/bin/ffprobe.exe
   allowed_extensions: [mp4, mov, mkv, webm]
   probe_timeout_seconds: 30
+  decode_timeout_seconds: 120
+  decode_threads: 2
+runtime:
+  fixture_enabled: false
+  runner_heartbeat_seconds: 5
+  runner_lease_seconds: 30
+  cancellation_poll_seconds: 1
+  cancellation_grace_seconds: 15
+  graceful_shutdown_seconds: 15

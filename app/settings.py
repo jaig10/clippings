@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Section(BaseModel):
@@ -32,11 +32,35 @@ class UploadSettings(Section):
 
 
 class MediaSettings(Section):
+    ffmpeg_path: Path = Path("D:/tools/ffmpeg/bin/ffmpeg.exe")
     ffprobe_path: Path = Path("D:/tools/ffmpeg/bin/ffprobe.exe")
     allowed_extensions: set[Literal["mp4", "mov", "mkv", "webm"]] = Field(
         default_factory=lambda: {"mp4", "mov", "mkv", "webm"}, min_length=1
     )
     probe_timeout_seconds: float = Field(default=30, gt=0, le=300)
+    decode_timeout_seconds: float = Field(default=120, gt=0, le=3600)
+    decode_threads: int = Field(default=2, ge=1, le=16)
+
+
+class RuntimeSettings(Section):
+    max_concurrent_jobs: Literal[1] = 1
+    max_concurrent_engines: Literal[1] = 1
+    poll_seconds: float = Field(default=1, gt=0, le=30)
+    runner_heartbeat_seconds: float = Field(default=5, gt=0, le=30)
+    runner_lease_seconds: float = Field(default=30, gt=0, le=300)
+    graceful_shutdown_seconds: float = Field(default=15, gt=0, le=60)
+    cancellation_poll_seconds: float = Field(default=1, gt=0, le=2)
+    cancellation_grace_seconds: float = Field(default=15, gt=0, le=60)
+    resume_reconciliation_grace_seconds: float = Field(default=30, gt=0, le=300)
+    fixture_enabled: bool = False
+    fixture_realtime: bool = True
+    fixture_timeout_seconds: float = Field(default=120, gt=0, le=3600)
+
+    @model_validator(mode="after")
+    def check_lease(self):
+        if self.runner_heartbeat_seconds >= self.runner_lease_seconds:
+            raise ValueError("Runner heartbeat interval must be shorter than its lease.")
+        return self
 
 
 class Settings(Section):
@@ -44,6 +68,7 @@ class Settings(Section):
     storage: StorageSettings = Field(default_factory=StorageSettings)
     uploads: UploadSettings = Field(default_factory=UploadSettings)
     media: MediaSettings = Field(default_factory=MediaSettings)
+    runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
 
 
 def load_settings() -> Settings:
@@ -55,6 +80,8 @@ def load_settings() -> Settings:
         "CLIPPINGS_DATA_DIR": ("app", "data_dir", str),
         "CLIPPINGS_PORT": ("app", "port", int),
         "CLIPPINGS_FFPROBE_PATH": ("media", "ffprobe_path", str),
+        "CLIPPINGS_FFMPEG_PATH": ("media", "ffmpeg_path", str),
+        "CLIPPINGS_FIXTURE_ENABLED": ("runtime", "fixture_enabled", str),
         "CLIPPINGS_IMPORT_ROOTS": ("storage", "allowed_import_roots", json.loads),
     }
     for name, (section, key, parse) in overrides.items():

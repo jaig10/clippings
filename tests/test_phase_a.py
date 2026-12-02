@@ -109,7 +109,7 @@ def test_live_media_intake_and_restart(settings, media):
         assert not list((root / "tmp").iterdir())
     with make_client(settings) as restarted:
         assert len(restarted.get("/api/v1/sources").json()) == 2
-        assert restarted.get("/api/v1/health").json()["schema_version"] == 1
+        assert restarted.get("/api/v1/health").json()["schema_version"] == 2
     final = root / "sources" / row["id"]
     assert (final / "original.mp4").read_bytes() == original
     assert json.loads((final / "source.json").read_text())["sha256"] == row["sha256"]
@@ -118,7 +118,9 @@ def test_live_media_intake_and_restart(settings, media):
         assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert connection.execute("PRAGMA journal_mode").fetchone() == ("wal",)
         assert connection.execute("SELECT count(*) FROM sources").fetchone() == (2,)
-        assert connection.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall() == [("sources",)]
+        assert {name for name, in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")} == {
+            "sources", "processing_jobs", "engine_executions", "clips", "runner_lease",
+        }
     finally:
         connection.close()
 

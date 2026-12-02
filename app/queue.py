@@ -1,0 +1,181 @@
+from contextlib import contextmanager
+from dataclasses import dataclass
+import logging
+import os
+import socket
+import time
+from uuid import uuid4
+
+from sqlalchemy import text
+
+from .jobs import EXECUTION_TRANSITIONS, JOB_TRANSITIONS, get_job, row, rows, utc_stamp
+
+LOG = logging.getLogger("clippings.queue")
+
+
+class LeaseUnavailable(RuntimeError):
+    pass
+
+
+class StaleLease(RuntimeError):
+    pass
+
+
+class CancellationRequested(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Claim:
+    job: dict
+    execution: dict
+    source: dict
+
+
+class Queue:
+    def __init__(self, db, lease_seconds):
+        self.db = db
+        self.lease_seconds = lease_seconds
+        self.owner_id = str(uuid4())
+        self.epoch = None
+
+    def acquire(self):
+        with self.db.write.begin() as session:
+            now = time.time()
+            previous = row(session, "SELECT * FROM runner_lease WHERE id=1")
+            if previous and previous["lease_expires_at"] > now:
+                raise LeaseUnavailable("Another Runner holds an unexpired SQLite lease.")
+            epoch = (previous["lease_epoch"] if previous else 0) + 1
+            session.execute(text("""
+                INSERT INTO runner_lease
+                    (id,owner_id,lease_epoch,heartbeat_at,lease_expires_at,process_id,process_started_at,host_id)
+                VALUES (1,:owner,:epoch,:now,:expiry,:pid,:started,:host)
+                ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,lease_epoch=excluded.lease_epoch,
+                    heartbeat_at=excluded.heartbeat_at,lease_expires_at=excluded.lease_expires_at,
+                    process_id=excluded.process_id,process_started_at=excluded.process_started_at,host_id=excluded.host_id
+            """), dict(owner=self.owner_id, epoch=epoch, now=now, expiry=now + self.lease_seconds,
+                       pid=os.getpid(), started=utc_stamp(), host=socket.gethostname()))
+        self.epoch = epoch
+        return epoch
+
+    def renew(self):
+        with self.fenced() as session:
+            now = time.time()
+            session.execute(text("UPDATE runner_lease SET heartbeat_at=:now,lease_expires_at=:expiry WHERE id=1"),
+                            {"now": now, "expiry": now + self.lease_seconds})
+
+    def release(self):
+        with self.db.write.begin() as session:
+            session.execute(text("""
+                UPDATE runner_lease SET lease_expires_at=0 WHERE id=1 AND owner_id=:owner AND lease_epoch=:epoch
+            """), {"owner": self.owner_id, "epoch": self.epoch})
+
+    @contextmanager
+    def fenced(self, job_id=None, reject_cancel=False):
+        with self.db.write.begin() as session:
+            if row(session, """
+                SELECT id FROM runner_lease
+                WHERE id=1 AND owner_id=:owner AND lease_epoch=:epoch AND lease_expires_at>:now
+            """, owner=self.owner_id, epoch=self.epoch, now=time.time()) is None:
+                raise StaleLease("The Runner lease expired or changed ownership.")
+            if reject_cancel and get_job(session, job_id)["cancel_requested_at"] is not None:
+                raise CancellationRequested
+            yield session
+
+    def claim(self):
+        with self.fenced() as session:
+            job = row(session, """
+                SELECT * FROM processing_jobs WHERE status='QUEUED' ORDER BY created_at,id LIMIT 1
+            """)
+            if job is None:
+                return None
+            execution = row(session, "SELECT * FROM engine_executions WHERE job_id=:id", id=job["id"])
+            if execution is None:
+                raise RuntimeError("Queued job has no execution plan.")
+            source = row(session, "SELECT * FROM sources WHERE id=:id", id=job["source_id"])
+            ownership = dict(runner_owner_uuid=self.owner_id, runner_lease_epoch=self.epoch, started_at=utc_stamp())
+            self._transition(session, "processing_jobs", job, "PREPARING", JOB_TRANSITIONS, ownership)
+            self._transition(session, "engine_executions", execution, "PREPARING", EXECUTION_TRANSITIONS, ownership)
+            return Claim(dict(job), dict(execution), dict(source))
+
+    def cancel_pending(self, job_id):
+        with self.db.read() as session:
+            return get_job(session, job_id)["cancel_requested_at"] is not None
+
+    def transition(self, claim, job_status=None, execution_status=None, *,
+                   error=None, elapsed=None, reject_cancel=False):
+        with self.fenced(claim.job["id"], reject_cancel) as session:
+            self._transition_claim(session, claim, job_status, execution_status, error, elapsed)
+        LOG.info("processing_state_changed", extra={"fields": {
+            "job_id": claim.job["id"], "execution_id": claim.execution["id"],
+            "job_status": job_status, "execution_status": execution_status, "lease_epoch": self.epoch,
+        }})
+
+    def _transition_claim(self, session, claim, job_status, execution_status, error, elapsed):
+        if job_status is not None:
+            job = get_job(session, claim.job["id"])
+            changes = {}
+            if job_status not in JOB_TRANSITIONS:
+                changes["finished_at"] = utc_stamp()
+                if job_status == "CANCELLED":
+                    changes["cancelled_at"] = changes["finished_at"]
+            if error:
+                changes.update(error_code=error[0], error_message=error[1])
+            self._transition(session, "processing_jobs", job, job_status, JOB_TRANSITIONS, changes)
+        if execution_status is not None:
+            execution = row(session, "SELECT * FROM engine_executions WHERE id=:id", id=claim.execution["id"])
+            changes = {}
+            if execution_status not in EXECUTION_TRANSITIONS:
+                changes.update(finished_at=utc_stamp(), duration_seconds=elapsed)
+            if error:
+                changes.update(failure_class=error[0], error_code=error[0], error_message=error[1])
+            self._transition(session, "engine_executions", execution, execution_status, EXECUTION_TRANSITIONS, changes)
+
+    @staticmethod
+    def _transition(session, table, current, target, transitions, changes):
+        if target not in transitions.get(current["status"], ()):
+            raise ValueError(f"Illegal {table} transition {current['status']} -> {target}.")
+        values = {**changes, "status": target}
+        assignments = ", ".join(f"{key}=:{key}" for key in values)
+        session.execute(text(f"UPDATE {table} SET {assignments} WHERE id=:_id"), {**values, "_id": current["id"]})
+
+    def paths(self, claim, raw, logs):
+        with self.fenced(claim.job["id"], reject_cancel=True) as session:
+            session.execute(text("""
+                UPDATE engine_executions SET raw_output_path=:raw,log_path=:logs WHERE id=:id
+            """), dict(raw=raw, logs=logs, id=claim.execution["id"]))
+
+    def exit_code(self, claim, code):
+        with self.fenced() as session:
+            session.execute(text("UPDATE engine_executions SET process_exit_code=:code WHERE id=:id"),
+                            {"code": code, "id": claim.execution["id"]})
+
+    def record_clip(self, claim, values):
+        with self.fenced(claim.job["id"], reject_cancel=True) as session:
+            execution = row(session, "SELECT status FROM engine_executions WHERE id=:id", id=claim.execution["id"])
+            if execution["status"] != "VALIDATING":
+                raise RuntimeError("Clip registration requires a validating execution.")
+            names = ", ".join(values)
+            bindings = ", ".join(f":{name}" for name in values)
+            session.execute(text(f"INSERT INTO clips ({names}) VALUES ({bindings})"), values)
+
+    def has_clips(self, job_id):
+        with self.db.read() as session:
+            return row(session, "SELECT id FROM clips WHERE job_id=:id LIMIT 1", id=job_id) is not None
+
+    def interrupted(self):
+        with self.db.read() as session:
+            return rows(session, "SELECT * FROM processing_jobs WHERE status IN ('PREPARING','RUNNING','CANCELLING')")
+
+    def reconcile(self, job_id):
+        error = ("INTERRUPTED", "Previous Runner stopped before recording a terminal outcome.")
+        with self.fenced() as session:
+            job = get_job(session, job_id)
+            for execution in rows(session, "SELECT * FROM engine_executions WHERE job_id=:id", id=job_id):
+                if execution["status"] not in EXECUTION_TRANSITIONS:
+                    continue
+                self._transition(session, "engine_executions", execution, "INTERRUPTED", EXECUTION_TRANSITIONS,
+                                 dict(finished_at=utc_stamp(), failure_class=error[0],
+                                      error_code=error[0], error_message=error[1]))
+            self._transition(session, "processing_jobs", job, "INTERRUPTED", JOB_TRANSITIONS,
+                             dict(finished_at=utc_stamp(), error_code=error[0], error_message=error[1]))
