@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from .intake import insert_or_reuse_source_row
 from .jobs import EXECUTION_TRANSITIONS, JOB_TRANSITIONS, get_job, row, rows, utc_stamp
 from .youtube import INGESTION_TRANSITIONS, get_ingestion
 
@@ -274,6 +275,47 @@ class Queue:
     def interrupted_ingestions(self):
         with self.db.read() as session:
             return rows(session, "SELECT * FROM source_ingestions WHERE status = 'RUNNING'")
+
+    def finalize_ingestion(self, ingestion_id, source_values, is_new_source):
+        with self.fenced_ingestion(ingestion_id, reject_cancel=False) as session:
+            current = get_ingestion(session, ingestion_id)
+            if is_new_source:
+                winner, inserted = insert_or_reuse_source_row(session, source_values)
+            else:
+                winner = row(session, "SELECT * FROM sources WHERE sha256=:sha256", sha256=source_values["sha256"])
+                if winner is None:
+                    raise RuntimeError("Dedup target source disappeared before finalization.")
+                winner = dict(winner)
+                inserted = False
+            self._transition(
+                session, "source_ingestions", current, "SUCCEEDED", INGESTION_TRANSITIONS,
+                dict(source_id=winner["id"], finished_at=utc_stamp()),
+            )
+        LOG.info("ingestion_state_changed", extra={"fields": {
+            "ingestion_id": ingestion_id, "status": "SUCCEEDED", "source_id": winner["id"], "lease_epoch": self.epoch,
+        }})
+        return winner, inserted
+
+    def reconcile_ingestion_from_receipt(self, ingestion_id, source_values, published_new_file):
+        with self.fenced() as session:
+            current = get_ingestion(session, ingestion_id)
+            if current["status"] != "RUNNING":
+                return None, False
+            if published_new_file:
+                winner, inserted = insert_or_reuse_source_row(session, source_values)
+            else:
+                found = row(session, "SELECT * FROM sources WHERE sha256=:sha256", sha256=source_values["sha256"])
+                if found is None or found["stored_path"] != source_values["stored_path"]:
+                    raise ValueError("dedup_source_missing_or_mismatched")
+                winner, inserted = dict(found), False
+            self._transition(
+                session, "source_ingestions", current, "SUCCEEDED", INGESTION_TRANSITIONS,
+                dict(source_id=winner["id"], finished_at=utc_stamp()),
+            )
+        LOG.info("ingestion_reconciled_succeeded", extra={"fields": {
+            "ingestion_id": ingestion_id, "source_id": winner["id"], "lease_epoch": self.epoch,
+        }})
+        return winner, inserted
 
     def reconcile_ingestion(self, ingestion_id):
         error = ("INTERRUPTED", "Previous Runner stopped before completing YouTube ingestion.")

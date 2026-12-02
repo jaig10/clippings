@@ -387,7 +387,10 @@ Runner(Database(storage.root / 'app.db'), storage).run()
         assert client.get(f"/api/v1/source-ingestions/{crash_item['id']}").json()["status"] == "RUNNING"
 
         db = client.app.state.db
-        poll(lambda: row(db.read().__enter__(), "SELECT lease_expires_at FROM runner_lease")["lease_expires_at"] <= time.time())
+        def lease_expired():
+            with db.read() as session:
+                return row(session, "SELECT lease_expires_at FROM runner_lease")["lease_expires_at"] <= time.time()
+        poll(lease_expired)
         good_item = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/good1234567"}).json()
         with running(settings):
             recovered = wait_ingestion_terminal(client, crash_item["id"])
@@ -414,3 +417,198 @@ def test_unconfigured_yt_dlp_returns_503_and_real_yt_dlp_verifies(tmp_path):
     real_yt_dlp = Path("D:/ai/phase1-clippings-20261201/open-env/Scripts/yt-dlp.exe")
     if real_yt_dlp.is_file():
         verify_yt_dlp(real_yt_dlp)
+
+
+def test_p1_crash_after_source_registration_and_dedup_recovery(b2_env, monkeypatch, caplog):
+    client, settings, sample, tmp_path = b2_env
+    expected_sha = hashlib.sha256(sample.read_bytes()).hexdigest()
+    root = settings.app.data_dir
+    db = client.app.state.db
+
+    # Case 1: Hard exit after file publication + sources row commit, before ingestion status update
+    item1 = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/p1crash0001"}).json()
+    settings_file = tmp_path / "p1_crash_settings.json"
+    settings_file.write_text(settings.model_dump_json(), encoding="utf-8")
+    crash1 = subprocess.run([sys.executable, "-c", """
+import os, sys
+from pathlib import Path
+from app.database import Database
+from app.intake import Storage, insert_or_reuse_source_row
+from app.queue import Queue
+from app.runner import Runner
+from app.settings import Settings
+
+settings = Settings.model_validate_json(Path(sys.argv[1]).read_bytes())
+storage = Storage(settings)
+def commit_source_then_crash(self, ingestion_id, source_values, is_new_source):
+    with self.fenced_ingestion(ingestion_id, reject_cancel=False) as session:
+        if is_new_source:
+            insert_or_reuse_source_row(session, source_values)
+    os._exit(75)
+Queue.finalize_ingestion = commit_source_then_crash
+Runner(Database(storage.root / 'app.db'), storage).run()
+""", str(settings_file)], capture_output=True, text=True, timeout=25)
+    assert crash1.returncode == 75, crash1.stderr
+    assert client.get(f"/api/v1/source-ingestions/{item1['id']}").json()["status"] == "RUNNING"
+    sources_before = client.get("/api/v1/sources").json()
+    assert len(sources_before) == 1 and sources_before[0]["sha256"] == expected_sha
+    source_file = root / "sources" / sources_before[0]["id"] / "original.mp4"
+    before_mtime = source_file.stat().st_mtime_ns
+
+    def lease_expired():
+        with db.read() as session:
+            return row(session, "SELECT lease_expires_at FROM runner_lease")["lease_expires_at"] <= time.time()
+
+    poll(lease_expired)
+    with running(settings):
+        rec1 = wait_ingestion_terminal(client, item1["id"])
+    assert rec1["status"] == "SUCCEEDED" and rec1["source_id"] == sources_before[0]["id"]
+    assert source_file.stat().st_mtime_ns == before_mtime
+    assert hashlib.sha256(source_file.read_bytes()).hexdigest() == expected_sha
+
+    # Repeated recovery must be idempotent
+    with running(settings):
+        pass
+    assert client.get(f"/api/v1/source-ingestions/{item1['id']}").json() == rec1
+    assert len(client.get("/api/v1/sources").json()) == 1
+
+    # Case 2: Crash recovery when source is reused via SHA-256 deduplication
+    item2 = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/p1dedup0002"}).json()
+    crash2 = subprocess.run([sys.executable, "-c", """
+import os, sys
+from pathlib import Path
+from app.database import Database
+from app.intake import Storage
+from app.queue import Queue
+from app.runner import Runner
+from app.settings import Settings
+
+settings = Settings.model_validate_json(Path(sys.argv[1]).read_bytes())
+storage = Storage(settings)
+Queue.finalize_ingestion = lambda *args: os._exit(76)
+Runner(Database(storage.root / 'app.db'), storage).run()
+""", str(settings_file)], capture_output=True, text=True, timeout=25)
+    assert crash2.returncode == 76, crash2.stderr
+    poll(lease_expired)
+    with running(settings):
+        rec2 = wait_ingestion_terminal(client, item2["id"])
+    assert rec2["status"] == "SUCCEEDED" and rec2["source_id"] == sources_before[0]["id"]
+    assert len(client.get("/api/v1/sources").json()) == 1
+
+    # Case 3: Cancellation arriving at finalization boundary still completes SUCCEEDED with source_id
+    item3 = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/p1race00003"}).json()
+    from app.queue import Queue as LiveQueue
+    orig_finalize = LiveQueue.finalize_ingestion
+
+    def cancel_right_before_finalize(self, ingestion_id, source_values, is_new_source):
+        assert client.post(f"/api/v1/source-ingestions/{ingestion_id}/cancel").status_code == 202
+        return orig_finalize(self, ingestion_id, source_values, is_new_source)
+
+    monkeypatch.setattr(LiveQueue, "finalize_ingestion", cancel_right_before_finalize)
+    with running(settings):
+        rec3 = wait_ingestion_terminal(client, item3["id"])
+    assert rec3["status"] == "SUCCEEDED" and rec3["source_id"] == sources_before[0]["id"]
+
+    # Case 4: Corrupted receipt is retained and leaves ingestion INTERRUPTED without guessing source_id
+    item4 = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/p1badrcpt04"}).json()
+    bad_dir = root / "ingestions" / item4["id"]
+    bad_dir.mkdir(parents=True, exist_ok=True)
+    (bad_dir / "publication.json").write_text("{corrupt", encoding="utf-8")
+    with db.write.begin() as session:
+        session.execute(text("UPDATE source_ingestions SET status='RUNNING', started_at='2026-12-03' WHERE id=:id"),
+                        {"id": item4["id"]})
+    caplog.clear()
+    with running(settings):
+        rec4 = wait_ingestion_terminal(client, item4["id"])
+    assert rec4["status"] == "INTERRUPTED" and rec4["source_id"] is None
+    assert (bad_dir / "publication.json").read_text(encoding="utf-8") == "{corrupt"
+    assert any(rec.message == "ingestion_publication_receipt_retained" for rec in caplog.records)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows Job Object child cleanup verification")
+def test_p2_hard_kill_runner_terminates_active_yt_dlp_child_and_reconciles(tmp_path):
+    ffprobe = os.environ.get("CLIPPINGS_TEST_FFPROBE") or shutil.which("ffprobe")
+    ffmpeg = os.environ.get("CLIPPINGS_TEST_FFMPEG") or shutil.which("ffmpeg")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("Set CLIPPINGS_TEST_FFPROBE and CLIPPINGS_TEST_FFMPEG.")
+
+    sample = tmp_path / "p2_sample.mp4"
+    generate_mp4(Path(ffmpeg), sample, duration=1)
+    yt_dlp = make_fake_yt_dlp(tmp_path, f"""
+import shutil, sys, time
+from pathlib import Path
+if sys.argv[1:] == ["--version"]:
+    print("2026.11.23")
+    raise SystemExit(0)
+out_tpl = Path(sys.argv[sys.argv.index("-o") + 1])
+out_tpl.parent.mkdir(parents=True, exist_ok=True)
+url = sys.argv[-1]
+if "activekill1" in url:
+    (out_tpl.parent / "activekill1.mp4.part").write_bytes(b"partial-bytes")
+    print("child_started", flush=True)
+    time.sleep(60)
+vid = url.split("v=")[-1]
+shutil.copyfile(r"{sample}", out_tpl.parent / f"{{vid}}.mp4")
+""")
+    settings = Settings.model_validate({
+        "app": {"data_dir": tmp_path / "data"},
+        "storage": {"minimum_free_space_gib": 0},
+        "media": {"ffmpeg_path": ffmpeg, "ffprobe_path": ffprobe, "yt_dlp_path": yt_dlp},
+        "runtime": {
+            "poll_seconds": 0.05, "runner_heartbeat_seconds": 0.2,
+            "runner_lease_seconds": 2, "cancellation_poll_seconds": 0.1,
+        },
+    })
+    with TestClient(create_app(settings), base_url="http://127.0.0.1:8080") as client:
+        target = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/activekill1"}).json()
+        settings_file = tmp_path / "p2_runner_settings.json"
+        settings_file.write_text(settings.model_dump_json(), encoding="utf-8")
+        runner_proc = subprocess.Popen(
+            [sys.executable, "-c", """
+import sys
+from pathlib import Path
+from app.database import Database
+from app.intake import Storage
+from app.runner import Runner
+from app.settings import Settings
+
+settings = Settings.model_validate_json(Path(sys.argv[1]).read_bytes())
+storage = Storage(settings)
+Runner(Database(storage.root / 'app.db'), storage).run()
+""", str(settings_file)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        try:
+            ingest_dir = settings.app.data_dir / "ingestions" / target["id"]
+            journal = ingest_dir / "logs" / "processes.jsonl"
+            part_file = ingest_dir / "tmp" / "activekill1.mp4.part"
+            poll(journal.is_file)
+            poll(part_file.is_file)
+            started = poll(lambda: next(
+                (json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()
+                 if '"event": "started"' in line and '"stage": "yt_dlp"' in line),
+                None,
+            ))
+            assert prior_process_alive(started["actual_pid"], started["creation"])
+        finally:
+            if runner_proc.poll() is None:
+                runner_proc.kill()
+            runner_proc.wait(timeout=10)
+
+        poll(lambda: not prior_process_alive(started["actual_pid"], started["creation"]), timeout=10)
+        assert not prior_process_alive(started["actual_pid"], started["creation"])
+
+        db = client.app.state.db
+        def lease_expired():
+            with db.read() as session:
+                return row(session, "SELECT lease_expires_at FROM runner_lease")["lease_expires_at"] <= time.time()
+        poll(lease_expired)
+        follow_up = client.post("/api/v1/sources/youtube", json={"url": "https://youtu.be/afterkill02"}).json()
+        with running(settings):
+            abandoned = wait_ingestion_terminal(client, target["id"])
+            succeeded = wait_ingestion_terminal(client, follow_up["id"])
+        assert abandoned["status"] == "INTERRUPTED" and abandoned["source_id"] is None
+        assert not (ingest_dir / "tmp").exists()
+        assert journal.is_file() and '"event": "started"' in journal.read_text(encoding="utf-8")
+        assert succeeded["status"] == "SUCCEEDED" and succeeded["source_id"] is not None

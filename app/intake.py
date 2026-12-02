@@ -280,8 +280,8 @@ def copy_import(stage: StagedSource, resolved: Path, requested: str):
         raise IntakeError("INPUT_REJECTED", "The source could not be read.", 422) from exc
 
 
-def register(db, stage: StagedSource, category: str, source_type: str, reference: str | None,
-             metadata: dict | None = None):
+def prepare_source_publication(db, stage: StagedSource, category: str, source_type: str, reference: str | None,
+                               metadata: dict | None = None):
     stage.finish()
     values = {"sha256": stage.digest.hexdigest()}
     lookup = text("SELECT * FROM sources WHERE sha256 = :sha256")
@@ -291,7 +291,7 @@ def register(db, stage: StagedSource, category: str, source_type: str, reference
         existing = stage.storage.root / found["stored_path"]
         if not existing.is_file() or not existing.resolve().is_relative_to(stage.storage.sources):
             raise IntakeError("STORAGE_ERROR", "An existing source needs storage reconciliation.", 500)
-        return dict(found), False
+        return dict(found), False, None
 
     values.update(metadata if metadata is not None else probe(stage))
     values.update(id=str(uuid4()), original_name=stage.name, source_type=source_type,
@@ -299,10 +299,14 @@ def register(db, stage: StagedSource, category: str, source_type: str, reference
                   status="READY", created_at=datetime.now(UTC).isoformat())
     final = stage.storage.sources / values["id"] / f"original.{stage.extension}"
     values["stored_path"] = final.relative_to(stage.storage.root).as_posix()
+    return values, True, final
+
+
+def publish_source_files(storage: Storage, stage: StagedSource, values: dict, final: Path):
     final.parent.mkdir()
     stage.retain = True
     try:
-        stage.storage.retry(lambda: os.replace(stage.path, final))
+        storage.retry(lambda: os.replace(stage.path, final))
         with final.open("rb") as handle:
             match = hashlib.file_digest(handle, "sha256").hexdigest() == values["sha256"]
         if not match:
@@ -312,30 +316,51 @@ def register(db, stage: StagedSource, category: str, source_type: str, reference
             json.dump({key: value for key, value in values.items() if key != "source_reference"}, handle)
             handle.flush()
             os.fsync(handle.fileno())
-        stage.storage.retry(lambda: os.replace(sidecar.with_suffix(".tmp"), sidecar))
+        storage.retry(lambda: os.replace(sidecar.with_suffix(".tmp"), sidecar))
     except (OSError, IntakeError):
         LOG.error("source_publication_failed", extra={"fields": {"artifact": values["stored_path"], "stage": stage.path.name}})
         raise
+    return sidecar
 
+
+def insert_or_reuse_source_row(session, values: dict) -> tuple[dict, bool]:
     columns = ", ".join(values)
     bindings = ", ".join(f":{key}" for key in values)
+    lookup = text("SELECT * FROM sources WHERE sha256 = :sha256")
+    result = session.execute(
+        text(f"INSERT INTO sources ({columns}) VALUES ({bindings}) ON CONFLICT(sha256) DO NOTHING"),
+        values,
+    )
+    inserted = result.rowcount == 1
+    winner = dict(session.execute(lookup, {"sha256": values["sha256"]}).mappings().one())
+    return winner, inserted
+
+
+def cleanup_unused_source_files(storage: Storage, final: Path, sidecar: Path):
+    try:
+        storage.retry(final.unlink)
+        storage.retry(sidecar.unlink)
+        storage.retry(final.parent.rmdir)
+    except OSError:
+        LOG.warning("duplicate_cleanup_failed", extra={"fields": {"artifact": final.relative_to(storage.root).as_posix()}})
+
+
+def register(db, stage: StagedSource, category: str, source_type: str, reference: str | None,
+             metadata: dict | None = None):
+    values, needs_publish, final = prepare_source_publication(
+        db, stage, category, source_type, reference, metadata=metadata,
+    )
+    if not needs_publish:
+        return values, False
+
+    sidecar = publish_source_files(stage.storage, stage, values, final)
     try:
         with db.write.begin() as session:
-            result = session.execute(
-                text(f"INSERT INTO sources ({columns}) VALUES ({bindings}) ON CONFLICT(sha256) DO NOTHING"),
-                values,
-            )
-            inserted = result.rowcount == 1
-            winner = dict(session.execute(lookup, values).mappings().one())
+            winner, inserted = insert_or_reuse_source_row(session, values)
     except SQLAlchemyError as exc:
         LOG.error("source_persistence_failed", extra={"fields": {"artifact": values["stored_path"]}})
         raise IntakeError("DATABASE_ERROR", "The source was retained for reconciliation.", 503) from exc
     if not inserted:
-        try:
-            stage.storage.retry(final.unlink)
-            stage.storage.retry(sidecar.unlink)
-            stage.storage.retry(final.parent.rmdir)
-        except OSError:
-            LOG.warning("duplicate_cleanup_failed", extra={"fields": {"artifact": values["stored_path"]}})
+        cleanup_unused_source_files(stage.storage, final, sidecar)
     LOG.info("source_registered" if inserted else "source_reused", extra={"fields": {"source_id": winner["id"]}})
     return winner, inserted

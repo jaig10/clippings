@@ -20,7 +20,18 @@ from .clips import (
 from .database import Database
 from .diagnostics import IntakeError, configure_logging
 from .fixture import produce_fixture
-from .intake import CHUNK_BYTES, StagedSource, Storage, local_absolute, parse_probe, probe_command, register, stage_source, verify_ffprobe
+from .intake import (
+    CHUNK_BYTES,
+    Storage,
+    cleanup_unused_source_files,
+    local_absolute,
+    parse_probe,
+    prepare_source_publication,
+    probe_command,
+    publish_source_files,
+    stage_source,
+    verify_ffprobe,
+)
 from .processes import CleanupUnconfirmed, ProcessCancelled, ProcessTimedOut, RunnerLockBusy, prior_process_alive, runner_lock, run_owned
 from .queue import CancellationRequested, LeaseUnavailable, Queue, StaleLease
 from .settings import load_settings
@@ -28,8 +39,10 @@ from .youtube import (
     build_yt_dlp_command,
     cleanup_ingestion_temp,
     locate_downloaded_media,
+    read_ingestion_publication_receipt,
     sanitize_yt_dlp_error,
     verify_yt_dlp,
+    write_ingestion_publication_receipt,
 )
 
 LOG = logging.getLogger("clippings.runner")
@@ -197,14 +210,37 @@ class Runner:
             self.queue.reconcile(job["id"])
             LOG.warning("runner_job_reconciled_interrupted", extra={"fields": {"job_id": job["id"]}})
         for ingestion in self.queue.interrupted_ingestions():
-            self.queue.reconcile_ingestion(ingestion["id"])
+            self._recover_interrupted_ingestion(ingestion)
             cleanup_ingestion_temp(self.ingestions_root / ingestion["id"] / "tmp")
-            LOG.warning("runner_ingestion_reconciled_interrupted", extra={"fields": {"ingestion_id": ingestion["id"]}})
 
         clips = phase_b_directory(self.storage.root, "clips")
         self.recover_publications(clips)
         for path in self.jobs_root.glob("*/executions/*/scratch/*.part"):
             LOG.warning("staged_clip_retained", extra={"fields": {"artifact": path.relative_to(self.storage.root).as_posix()}})
+
+    def _recover_interrupted_ingestion(self, ingestion):
+        ingestion_id = ingestion["id"]
+        receipt_path = self.ingestions_root / ingestion_id / "publication.json"
+        if receipt_path.exists():
+            try:
+                source_values, final_path, published_new_file = read_ingestion_publication_receipt(
+                    self.storage.root, receipt_path, ingestion,
+                )
+                winner, inserted = self.queue.reconcile_ingestion_from_receipt(
+                    ingestion_id, source_values, published_new_file,
+                )
+                if published_new_file and winner is not None and winner["id"] != source_values["id"]:
+                    sidecar = final_path.with_name("source.json")
+                    cleanup_unused_source_files(self.storage, final_path, sidecar)
+                return
+            except (ValueError, OSError, RuntimeError) as exc:
+                LOG.warning("ingestion_publication_receipt_retained", extra={"fields": {
+                    "ingestion_id": ingestion_id,
+                    "receipt": receipt_path.relative_to(self.storage.root).as_posix(),
+                    "reason": str(exc) if type(exc) is ValueError else type(exc).__name__,
+                }})
+        self.queue.reconcile_ingestion(ingestion_id)
+        LOG.warning("runner_ingestion_reconciled_interrupted", extra={"fields": {"ingestion_id": ingestion_id}})
 
     def recover_publications(self, clips):
         root = self.storage.root
@@ -333,10 +369,16 @@ class Runner:
                     raise IntakeError("INVALID_MEDIA", "FFprobe could not validate a video stream and duration.", 422)
                 metadata = parse_probe(probe_log.read_bytes())
                 self.guard_ingestion(ingestion_id)
-                winner, _ = register(
+                source_values, needs_publish, final = prepare_source_publication(
                     self.queue.db, stage, ingestion["category"], "youtube", ingestion["source_url"], metadata=metadata,
                 )
-            self.queue.complete_ingestion(ingestion_id, "SUCCEEDED", source_id=winner["id"], reject_cancel=True)
+                write_ingestion_publication_receipt(base / "publication.json", ingestion, source_values, needs_publish)
+                sidecar = None
+                if needs_publish:
+                    sidecar = publish_source_files(self.storage, stage, source_values, final)
+                winner, inserted = self.queue.finalize_ingestion(ingestion_id, source_values, needs_publish)
+                if needs_publish and winner["id"] != source_values["id"] and sidecar is not None:
+                    cleanup_unused_source_files(self.storage, final, sidecar)
         except (CancellationRequested, ProcessCancelled, CleanupUnconfirmed) as exc:
             if self.lease_lost.is_set():
                 raise StaleLease("The Runner lost its lease during YouTube ingestion.") from exc

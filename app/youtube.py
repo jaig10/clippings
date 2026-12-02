@@ -1,18 +1,20 @@
 from hashlib import sha256
+import json
 import logging
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 from typing import Literal
 from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from .diagnostics import IntakeError
-from .intake import local_absolute
+from .intake import FORMATS, local_absolute
 from .jobs import json_value, row, rows, utc_stamp
 
 LOG = logging.getLogger("clippings.youtube")
@@ -263,3 +265,85 @@ def locate_downloaded_media(download_dir: Path, allowed_extensions: set[str], ma
 def cleanup_ingestion_temp(download_dir: Path):
     if download_dir.is_dir():
         shutil.rmtree(download_dir, ignore_errors=True)
+
+
+class IngestionPublicationReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    ingestion_id: str = Field(min_length=1)
+    source_url: str = Field(min_length=1)
+    source_values: dict
+    published_new_file: bool
+
+
+def _unique_json_pairs(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate_receipt_fields")
+    return fields
+
+
+def write_ingestion_publication_receipt(
+    receipt_path: Path, ingestion: dict, source_values: dict, published_new_file: bool,
+):
+    payload = {
+        "ingestion_id": ingestion["id"],
+        "source_url": ingestion["source_url"],
+        "source_values": source_values,
+        "published_new_file": published_new_file,
+    }
+    tmp_path = receipt_path.with_suffix(".tmp")
+    with tmp_path.open("w", encoding="utf-8") as handle:
+        handle.write(json_value(payload) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp_path, receipt_path)
+
+
+def read_ingestion_publication_receipt(root: Path, receipt_path: Path, ingestion: dict) -> tuple[dict, Path, bool]:
+    if receipt_path.resolve(strict=True) != receipt_path or not receipt_path.is_file():
+        raise ValueError("redirected_receipt")
+    receipt = IngestionPublicationReceipt.model_validate(
+        json.loads(receipt_path.read_bytes(), object_pairs_hook=_unique_json_pairs)
+    )
+    if receipt.ingestion_id != ingestion["id"] or receipt.source_url != ingestion["source_url"]:
+        raise ValueError("receipt_ingestion_mismatch")
+
+    sv = receipt.source_values
+    required = {
+        "id", "original_name", "source_type", "source_reference", "stored_path", "sha256",
+        "size_bytes", "duration_seconds", "width", "height", "has_video", "has_audio",
+        "video_codec", "audio_codec", "frame_rate", "category", "status", "created_at",
+    }
+    if set(sv.keys()) != required:
+        raise ValueError("invalid_source_values")
+    if str(UUID(sv["id"])) != sv["id"]:
+        raise ValueError("invalid_source_id")
+    if sv["source_type"] not in {"upload", "local_file", "youtube"} or sv["status"] != "READY":
+        raise ValueError("invalid_source_metadata")
+    if not isinstance(sv["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", sv["sha256"]):
+        raise ValueError("invalid_source_sha256")
+    if not isinstance(sv["size_bytes"], int) or sv["size_bytes"] <= 0:
+        raise ValueError("invalid_source_size")
+    stored = str(sv["stored_path"])
+    parts = Path(stored).parts
+    if len(parts) != 3 or parts[0] != "sources" or parts[1] != sv["id"] or not parts[2].startswith("original."):
+        raise ValueError("invalid_stored_path")
+    ext = parts[2].rsplit(".", 1)[-1]
+    if ext not in FORMATS:
+        raise ValueError("invalid_stored_extension")
+
+    sources_root = (root / "sources").resolve(strict=True)
+    candidate = (root / stored).resolve(strict=True)
+    if not candidate.is_relative_to(sources_root) or not candidate.is_file():
+        raise ValueError("missing_or_unconfined_source_file")
+    if candidate.stat().st_size != sv["size_bytes"]:
+        raise ValueError("source_size_mismatch")
+    with candidate.open("rb") as handle:
+        digest = sha256()
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != sv["sha256"]:
+        raise ValueError("source_sha256_mismatch")
+
+    return sv, candidate, receipt.published_new_file
