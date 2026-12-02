@@ -9,7 +9,8 @@ Local-first Python/FastAPI modular monolith for processing long-form videos acro
   - **Clips Kitty:** `FEASIBLE_WITH_LIMITATIONS` on native Windows (headless API + local model) — [Phase 1 report](docs/phase-1-engine-feasibility.md)
   - **OpenShorts:** `FEASIBLE_WITH_LIMITATIONS` on native Windows via bounded CPU CLI patch — [Windows investigation](docs/windows-compatibility-investigation.md), [Phase 1B report](docs/phase-1b-openshorts-windows-port.md), [patch](patches/openshorts-windows-cli.patch)
   - **SupoClip:** `FEASIBLE_WITH_LIMITATIONS` as an optional Linux-backed engine — [Phase 1C report](docs/phase-1c-supoclip-linux-feasibility.md)
-- **Phase A:** Local application foundation is ready for independent review. The implementation is based on [LLD v0.2.1](docs/LLD.md). [Verification evidence](docs/PHASE_A_EVIDENCE.md)
+- **Phase A:** Accepted at `45f42cb`. [Verification evidence](docs/PHASE_A_EVIDENCE.md)
+- **Phase B:** Durable fixture jobs, Runner, and common clip validation ready for independent review. [Verification evidence](docs/PHASE_B_EVIDENCE.md)
 
 ## Run Phase A on Windows
 
@@ -29,6 +30,30 @@ Application data defaults to `D:/youtube-clippings/data`. To configure local imp
 The source API accepts a raw video body at `POST /api/v1/sources/upload?filename=video.mp4` with content type `application/octet-stream`. Local registration accepts JSON `{"path":"D:/Videos/video.mp4"}` at `POST /api/v1/sources/register`. A new source returns HTTP 201. A byte-identical duplicate returns HTTP 200 with the original source record.
 
 For the full test suite, set `CLIPPINGS_TEST_FFMPEG` and `CLIPPINGS_TEST_FFPROBE` to real executable paths and run `& ./.venv/Scripts/python.exe -m pytest -q`. Tests that require real media skip when the tools are unavailable.
+
+## Run the Phase B fixture on Windows
+
+Use the same Python environment, set both media tool paths, and opt in to the controlled fixture. Real engines remain unavailable in this phase.
+
+```powershell
+$env:CLIPPINGS_FFPROBE_PATH = 'D:/tools/ffmpeg/bin/ffprobe.exe'
+$env:CLIPPINGS_FFMPEG_PATH = 'D:/tools/ffmpeg/bin/ffmpeg.exe'
+$env:CLIPPINGS_FIXTURE_ENABLED = '1'
+./scripts/start.ps1
+```
+
+Run `./scripts/stop.ps1` from another terminal with the same data configuration. The start script supervises separate API and Runner processes and shows the managed log folder. The stop script requests orderly shutdown and verifies that the launch marker is cleared. If a launcher was interrupted and shutdown remains unconfirmed, inspect `data/operations/` and confirm both of that launch's processes have exited before setting aside the stale `current` marker. Retain its logs and never stop an unrelated process.
+
+Register a short local MP4 in the Sources UI, then submit a fixture job using its source ID:
+
+```powershell
+$request = @{ source_id = '<registered source ID>'; mode = 'single'; engines = @('fixture') } | ConvertTo-Json
+$job = Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/jobs' -Method Post -ContentType 'application/json' -Body $request
+Invoke-RestMethod "http://127.0.0.1:8080/api/v1/jobs/$($job.id)"
+Invoke-RestMethod "http://127.0.0.1:8080/api/v1/jobs/$($job.id)/clips"
+```
+
+The fixture copies at most 12 seconds of supported source streams using FFmpeg. The separate Runner validates and publishes the result under `data/clips/`, and preserves raw output, diagnostics and provenance under `data/jobs/`. Use `POST /api/v1/jobs/{id}/cancel` to request cancellation or `POST /api/v1/jobs/{id}/retry` to create a child job from a failed attempt. Pass `{"all":true}` on retry to rerun a completed attempt.
 
 ## Key Documents
 
