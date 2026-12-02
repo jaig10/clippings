@@ -5,8 +5,8 @@
 **Version:** 1.0.0  
 **Last updated:** 2026-12-03  
 **Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
-**Current accepted implementation:** Phase B, commit `3290413650e6ffd5d640780c85a51aca76a6e09c`\
-**Next authorized phase:** Phase B2 — Asynchronous YouTube ingestion
+**Current accepted implementation:** Phase B2, commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0`  
+**Next authorized phase:** Phase C — Clips Kitty adapter
 
 ---
 
@@ -69,8 +69,8 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 | Phase 1 feasibility | Three-engine smoke test and integration feasibility | Accepted; evidence commit `4e5d37c4c84bea6507669cabb1d32a2f27ac370a` |
 | Phase A | Application foundation | **ACCEPTED**; commit `45f42cbefaa6a37b83251114690b0e0cafe920bb` |
 | Phase B | Durable jobs, Runner and common clip pipeline | **ACCEPTED**; commit `3290413650e6ffd5d640780c85a51aca76a6e09c` |
-| Phase B2 | Asynchronous YouTube ingestion | **AUTHORIZED — NEXT**; implementation pending |
-| Phase C | Clips Kitty adapter | Not authorized |
+| Phase B2 | Asynchronous YouTube ingestion | **ACCEPTED**; commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0` |
+| Phase C | Clips Kitty adapter | **AUTHORIZED — NEXT**; contract gate in LLD Section 23 must be resolved before adapter implementation |
 | Phase D | OpenShorts adapter | Not authorized |
 | Phase E | Comparison and evaluation | Not authorized |
 | Phase F | Optional SupoClip adapter | Not authorized |
@@ -78,6 +78,8 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
 
 Phase B was accepted on 2026-12-03 at commit `3290413650e6ffd5d640780c85a51aca76a6e09c`. The reviewer inspected the two corrections and the submitted native Windows results, and authorized Phase B2 as the next phase. Determination: Focused Phase B closure review.
+
+Phase B2 was accepted on 2026-12-03 at commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0`. The reviewer inspected the P1 crash-atomic finalization & P2 Windows child-kill closures, `youtube_download` source_type enforcement, migration `004` v3->v4 upgrade safety, and submitted 33-test & live E2E evidence, and authorized Phase C — Clips Kitty adapter — subject to resolving the LLD Section 23 contract gate first.
 
 Do not redo an accepted phase or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
 
@@ -298,18 +300,18 @@ Completion requires a final independent review of the integrated application. Ph
 
 ## 11. Immediate instruction
 
-**Phase B — Durable jobs, Runner and common clip pipeline — is accepted.** Section 4 records the determination. Phase B2 implementation has not begun.
+**Phase B2 — Asynchronous YouTube ingestion — is accepted at commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0`. The next authorized phase is Phase C — Clips Kitty adapter.**
 
-The Phase B handoff required the implementation LLM to:
+The implementation LLM must:
 
-1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md`, this roadmap, and inspect the current repository/working tree.
-2. Confirm that HEAD contains the accepted Phase A implementation `45f42cbefaa6a37b83251114690b0e0cafe920bb` or a legitimate descendant.
-3. Implement only Phase B.
-4. Run focused tests and controlled fixture/runtime checks for the Phase B acceptance gate.
-5. Commit the work and submit the complete report from Section 7.
-6. Stop and wait for independent validation.
+1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` (Sections 10.1, Phase C, and 23), this roadmap, and inspect the current repository/working tree.
+2. Confirm that HEAD contains the accepted Phase B2 implementation `7cf56404b60a96fbde2159ac19e198a831c0f4a0` or a legitimate descendant.
+3. Resolve the Clips Kitty contract gate in LLD Section 23 first (verify exact tested engine revision/checkout, confirm actual startup, health, task submission, polling, cancellation, export, re-indexing, and shutdown behaviour, and establish port and lifecycle ownership) before writing adapter code.
+4. Implement only Phase C through the existing Phase B pipeline.
+5. Run focused tests and real local-source integration checks for the Phase C acceptance gate.
+6. Commit the work and submit the complete report from Section 7, then stop and wait for independent validation.
 
-The Phase B implementation excluded Phase B2, engine adapters, automatic editorial evaluation, publishing and analytics.
+Do not start Phase D (OpenShorts), Phase E (comparison/evaluation), Phase F (SupoClip), automatic editorial evaluation, publishing, or analytics during Phase C.
 
 ---
 
