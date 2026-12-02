@@ -5,8 +5,8 @@
 **Version:** 1.0.0  
 **Last updated:** 2026-12-03  
 **Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
-**Current accepted implementation:** Phase A, commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`  
-**Next authorized phase:** Phase B — Durable jobs, runner and common clip pipeline
+**Current accepted implementation:** Phase B, commit `3290413650e6ffd5d640780c85a51aca76a6e09c`\
+**Next authorized phase:** Phase B2 — Asynchronous YouTube ingestion
 
 ---
 
@@ -68,8 +68,8 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 |---|---|---|
 | Phase 1 feasibility | Three-engine smoke test and integration feasibility | Accepted; evidence commit `4e5d37c4c84bea6507669cabb1d32a2f27ac370a` |
 | Phase A | Application foundation | **ACCEPTED**; commit `45f42cbefaa6a37b83251114690b0e0cafe920bb` |
-| Phase B | Durable jobs, Runner and common clip pipeline | **AUTHORIZED — NEXT** |
-| Phase B2 | Asynchronous YouTube ingestion | Not authorized |
+| Phase B | Durable jobs, Runner and common clip pipeline | **ACCEPTED**; commit `3290413650e6ffd5d640780c85a51aca76a6e09c` |
+| Phase B2 | Asynchronous YouTube ingestion | **AUTHORIZED — NEXT**; implementation pending |
 | Phase C | Clips Kitty adapter | Not authorized |
 | Phase D | OpenShorts adapter | Not authorized |
 | Phase E | Comparison and evaluation | Not authorized |
@@ -77,7 +77,9 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 
 Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
 
-Do not redo Phase A or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
+Phase B was accepted on 2026-12-03 at commit `3290413650e6ffd5d640780c85a51aca76a6e09c`. The reviewer inspected the two corrections and the submitted native Windows results, and authorized Phase B2 as the next phase. Determination: Focused Phase B closure review.
+
+Do not redo an accepted phase or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
 
 ## 5. Phase execution sequence
 
@@ -296,9 +298,9 @@ Completion requires a final independent review of the integrated application. Ph
 
 ## 11. Immediate instruction
 
-**The only currently authorized work is Phase B — Durable jobs, Runner and common clip pipeline.**
+**Phase B — Durable jobs, Runner and common clip pipeline — is accepted.** Section 4 records the determination. Phase B2 implementation has not begun.
 
-The implementation LLM must:
+The Phase B handoff required the implementation LLM to:
 
 1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md`, this roadmap, and inspect the current repository/working tree.
 2. Confirm that HEAD contains the accepted Phase A implementation `45f42cbefaa6a37b83251114690b0e0cafe920bb` or a legitimate descendant.
@@ -307,7 +309,7 @@ The implementation LLM must:
 5. Commit the work and submit the complete report from Section 7.
 6. Stop and wait for independent validation.
 
-Do not implement Phase B2, any engine adapter, automatic editorial evaluation, publishing or analytics during this phase.
+The Phase B implementation excluded Phase B2, engine adapters, automatic editorial evaluation, publishing and analytics.
 
 ---
 
