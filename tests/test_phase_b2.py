@@ -154,7 +154,7 @@ def test_migrates_existing_phase_b_database_preserving_foreign_keys(tmp_path):
         db.migrate()
         db.migrate()
         with db.read() as session:
-            assert session.execute(text("PRAGMA user_version")).scalar_one() == 3
+            assert session.execute(text("PRAGMA user_version")).scalar_one() == 4
             assert row(session, "SELECT id FROM processing_jobs WHERE id='j1'")["id"] == "j1"
         with db.write.begin() as session:
             session.execute(text("""
@@ -170,6 +170,78 @@ def test_migrates_existing_phase_b_database_preserving_foreign_keys(tmp_path):
                         width,height,has_video,has_audio,video_codec,category,status,created_at)
                     VALUES ('s3','old.mp4','youtube','sources/s3/original.mp4',:h,100,1,80,48,1,0,'mpeg4','unknown','READY','2026-12-03')
                 """), {"h": "c" * 64})
+    finally:
+        db.close()
+
+
+def test_upgrades_existing_v3_database_with_old_youtube_constraint_to_v4(tmp_path):
+    db_path = tmp_path / "app.db"
+    migrations_dir = Path(__file__).parents[1] / "app/migrations"
+    m1 = (migrations_dir / "001_sources.sql").read_text(encoding="utf-8")
+    m2 = (migrations_dir / "002_processing.sql").read_text(encoding="utf-8")
+    m3 = (migrations_dir / "003_source_ingestions.sql").read_text(encoding="utf-8")
+    conn = sqlite3.connect(db_path)
+    with conn:
+        conn.executescript(m1 + "\n" + m2 + "\n" + m3 + "\nPRAGMA user_version=3;")
+        conn.execute("""
+            INSERT INTO sources (id,original_name,source_type,source_reference,stored_path,sha256,size_bytes,
+                duration_seconds,width,height,has_video,has_audio,video_codec,category,status,created_at)
+            VALUES
+                ('u1','up.mp4','upload',NULL,'sources/u1/original.mp4',?,100,1,80,48,1,0,'mpeg4','podcast','READY','2026-12-03'),
+                ('l1','loc.mp4','local_file','D:/clip/loc.mp4','sources/l1/original.mp4',?,200,2,80,48,1,1,'h264','gaming','READY','2026-12-03'),
+                ('y1','old_yt.mp4','youtube','https://www.youtube.com/watch?v=dQw4w9WgXcQ','sources/y1/original.mp4',?,300,3,80,48,1,1,'h264','educational','READY','2026-12-03')
+        """, ("1" * 64, "2" * 64, "3" * 64))
+        conn.execute("""
+            INSERT INTO processing_jobs (id,source_id,mode,status,category_snapshot,requested_engines_json,
+                fallback_order_json,created_at,request_fingerprint,request_snapshot_json)
+            VALUES ('j_v3','y1','single','QUEUED','educational','["fixture"]','[]','2026-12-03','fp_v3','{}')
+        """)
+        conn.execute("""
+            INSERT INTO source_ingestions (id,status,source_url,youtube_video_id,category,source_id,created_at,
+                finished_at,request_fingerprint)
+            VALUES ('ing_v3','SUCCEEDED','https://www.youtube.com/watch?v=dQw4w9WgXcQ','dQw4w9WgXcQ',
+                'educational','y1','2026-12-03','2026-12-03','fp_ing_v3')
+        """)
+    conn.close()
+
+    db = Database(db_path)
+    try:
+        db.migrate()
+        db.migrate()
+        with db.read() as session:
+            assert session.execute(text("PRAGMA user_version")).scalar_one() == 4
+            assert session.execute(text("PRAGMA foreign_key_check")).fetchall() == []
+            assert session.execute(text("PRAGMA integrity_check")).scalar_one() == "ok"
+            idx = session.execute(text(
+                "SELECT name FROM sqlite_master WHERE type='index' AND name='ix_sources_created_at'"
+            )).scalar_one()
+            assert idx == "ix_sources_created_at"
+            u1 = row(session, "SELECT * FROM sources WHERE id='u1'")
+            l1 = row(session, "SELECT * FROM sources WHERE id='l1'")
+            y1 = row(session, "SELECT * FROM sources WHERE id='y1'")
+            assert u1["source_type"] == "upload" and u1["original_name"] == "up.mp4"
+            assert l1["source_type"] == "local_file" and l1["source_reference"] == "D:/clip/loc.mp4"
+            assert y1["source_type"] == "youtube_download"
+            assert y1["source_reference"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+            assert row(session, "SELECT source_id FROM processing_jobs WHERE id='j_v3'")["source_id"] == "y1"
+            assert row(session, "SELECT source_id FROM source_ingestions WHERE id='ing_v3'")["source_id"] == "y1"
+
+        with db.write.begin() as session:
+            session.execute(text("""
+                INSERT INTO sources (id,original_name,source_type,source_reference,stored_path,sha256,size_bytes,
+                    duration_seconds,width,height,has_video,has_audio,video_codec,category,status,created_at)
+                VALUES ('y2','new_yt.mp4','youtube_download','https://www.youtube.com/watch?v=9bZkp7q19f0',
+                    'sources/y2/original.mp4',:h,400,4,80,48,1,1,'h264','educational','READY','2026-12-03')
+            """), {"h": "4" * 64})
+            assert row(session, "SELECT source_type FROM sources WHERE id='y2'")["source_type"] == "youtube_download"
+
+        with pytest.raises(IntegrityError):
+            with db.write.begin() as session:
+                session.execute(text("""
+                    INSERT INTO sources (id,original_name,source_type,stored_path,sha256,size_bytes,
+                        duration_seconds,width,height,has_video,has_audio,video_codec,category,status,created_at)
+                    VALUES ('y_bad','bad.mp4','youtube','sources/y_bad/original.mp4',:h,100,1,80,48,1,0,'mpeg4','unknown','READY','2026-12-03')
+                """), {"h": "5" * 64})
     finally:
         db.close()
 

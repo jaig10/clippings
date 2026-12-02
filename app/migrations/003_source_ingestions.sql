@@ -3,7 +3,7 @@ PRAGMA foreign_keys=OFF;
 CREATE TABLE sources_new (
     id TEXT PRIMARY KEY NOT NULL,
     original_name TEXT NOT NULL,
-    source_type TEXT NOT NULL CHECK(source_type IN ('upload', 'local_file', 'youtube_download')),
+    source_type TEXT NOT NULL CHECK(source_type IN ('upload', 'local_file', 'youtube')),
     source_reference TEXT,
     stored_path TEXT NOT NULL UNIQUE,
     sha256 TEXT NOT NULL UNIQUE CHECK(length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
