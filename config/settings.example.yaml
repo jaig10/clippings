@@ -1,0 +1,18 @@
+app:
+  host: "127.0.0.1"
+  port: 8080
+  data_dir: D:/youtube-clippings/data
+  log_level: INFO
+storage:
+  allowed_import_roots: []
+  minimum_free_space_gib: 10
+  replace_retry_attempts: 5
+  replace_retry_delay_ms: 150
+uploads:
+  max_upload_bytes: 21474836480
+  stream_to_data_tmp: true
+  spool_directory: null  # Defaults to <data_dir>/tmp
+media:
+  ffprobe_path: D:/tools/ffmpeg/bin/ffprobe.exe
+  allowed_extensions: [mp4, mov, mkv, webm]
+  probe_timeout_seconds: 30
