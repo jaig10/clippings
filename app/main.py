@@ -15,6 +15,7 @@ from starlette.requests import ClientDisconnect
 
 from .database import Database
 from .diagnostics import IntakeError, configure_logging
+from .grouping import backfill_groups, source_groups
 from .ingestion_api import api as ingestion_routes
 from .intake import StagedSource, Storage, copy_import, register, stage_source, verify_ffprobe
 from .job_api import api as job_routes
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         api.state.db = db
         try:
             db.migrate()
+            backfill_groups(db)
             with db.read() as session:
                 known = set(session.execute(text("SELECT stored_path FROM sources")).scalars())
             storage.reconcile(known)
@@ -135,6 +137,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def source_jobs(request: Request, source_id: str):
         get_source(request, source_id)
         return list_jobs(request.app.state.db, source_id)
+
+    @api.get("/api/v1/sources/{source_id}/candidate-groups")
+    def candidate_groups(request: Request, source_id: str):
+        get_source(request, source_id)
+        with request.app.state.db.read() as session:
+            return source_groups(session, source_id)
 
     @api.post("/api/v1/sources/upload", response_model=Source, status_code=201)
     async def upload(

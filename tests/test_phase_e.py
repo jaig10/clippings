@@ -1,5 +1,6 @@
 from sqlalchemy import text
 
+from app.grouping import add_clip_to_groups
 from test_phase_b import create_source, enqueue, phase_b, running, wait_terminal
 
 
@@ -54,3 +55,31 @@ def test_clip_ranges_and_separate_opaque_blind_review(phase_b):
     with client.app.state.db.write.begin() as db:
         db.execute(text("UPDATE clips SET file_path='outside.mp4' WHERE id=:id"), {"id": clip_id})
     assert client.get(media).status_code == 404
+
+
+def test_versioned_candidate_groups_preserve_every_clip(phase_b):
+    client, settings, _ = phase_b
+    source = create_source(phase_b)
+    clips = []
+    with running(settings):
+        for key in ("first", "second"):
+            job = enqueue(client, source, key).json()["id"]
+            assert wait_terminal(client, job)["status"] == "SUCCEEDED"
+            clips.extend(client.get(f"/api/v1/jobs/{job}/clips").json())
+    url = f"/api/v1/sources/{source}/candidate-groups"
+    exact, = client.get(url).json()
+    assert exact["group_type"] == "exact_duplicate" and exact["threshold"] is None
+    assert {member["clip_id"] for member in exact["members"]} == {clip["id"] for clip in clips}
+    with client.app.state.db.write.begin() as db:
+        for clip, start, end in zip(clips, (0, 1), (4, 5)):
+            db.execute(text("UPDATE clips SET source_start_seconds=:start,source_end_seconds=:end WHERE id=:id"),
+                       dict(start=start, end=end, id=clip["id"]))
+        second = clips[1] | {"source_start_seconds": 1, "source_end_seconds": 5}
+        add_clip_to_groups(db, second)
+        add_clip_to_groups(db, second)
+    groups = {item["group_type"]: item for item in client.get(url).json()}
+    assert groups["exact_duplicate"] == exact
+    overlap = groups["source_overlap"]
+    assert overlap["threshold"] == 0.50 and overlap["algorithm_version"] == "1"
+    assert len(overlap["members"]) == 2
+    assert all(client.get(f"/api/v1/clips/{clip['id']}").is_success for clip in clips)

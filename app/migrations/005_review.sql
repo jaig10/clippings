@@ -53,6 +53,11 @@ CREATE TABLE candidate_groups (
 
 CREATE INDEX ix_candidate_groups_source ON candidate_groups(source_id);
 
+CREATE TABLE candidate_group_projection (
+    algorithm_version TEXT PRIMARY KEY NOT NULL,
+    completed_at TEXT NOT NULL
+);
+
 CREATE TABLE candidate_group_members (
     id TEXT PRIMARY KEY NOT NULL,
     group_id TEXT NOT NULL REFERENCES candidate_groups(id) ON DELETE CASCADE,

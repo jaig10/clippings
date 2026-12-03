@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from .grouping import add_clip_to_groups
 from .intake import insert_or_reuse_source_row
 from .jobs import EXECUTION_TRANSITIONS, JOB_TRANSITIONS, get_job, row, rows, utc_stamp
 from .youtube import INGESTION_TRANSITIONS, get_ingestion
@@ -231,6 +232,7 @@ class Queue:
         names = ", ".join(values)
         bindings = ", ".join(f":{name}" for name in values)
         session.execute(text(f"INSERT INTO clips ({names}) VALUES ({bindings})"), values)
+        add_clip_to_groups(session, values)
 
     def has_clips(self, job_id):
         with self.db.read() as session:
