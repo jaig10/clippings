@@ -14,7 +14,16 @@ Three published originals provide narrated animation, a two-person interview, an
 
 Rendered captioned variants use the publisher caption track at the matching source time. Quiet variants scale the original audio by 0.18. The muted variant omits the audio stream. A missing supplied caption track does not imply that the entire picture is free of text. Each pilot clip passed FFprobe inspection and full FFmpeg decode. The intended edit characteristics are selection notes. Editorial reference scores require the independent ratings below.
 
-The first held-out candidate batch contains nine technical passes from three additional original works in narrated animation, interview and field reporting. The candidate receipt records source authorization, original-work IDs, source/clip hashes, edit intervals, intended coverage variation and both media checks. It stays private with the media. Its SHA-256 is `e14fe62ce981f4d58533d077c512a73efa14e4e4f141cc5707f860a784dbf6d3`. The original-work IDs and source bytes are distinct from the three calibration originals. Both candidate sets are still open and neither has human references. The held-out receipt digest identifies the batch and is separate from the eventual freeze digest.
+The first held-out candidate batch contained nine technical passes from three additional original works. The reviewer accepted that progress checkpoint at `2f56ba0d87b4b50f2883ff4c418fcdfcf036514c`. The batch receipt SHA-256 was `e14fe62ce981f4d58533d077c512a73efa14e4e4f141cc5707f860a784dbf6d3`.
+
+The expanded inventory reached the candidate count minimums with 42 playable clips from 13 distinct originals. The 24 additional outputs passed FFprobe and full FFmpeg decode. The complete inventory was rehashed and checked against its source lineage, with all clip hashes, work IDs and original byte hashes unique in their respective roles and no original work shared between splits. The private inventory SHA-256 is `b95869234ad5beae9721e81298414bfe90c35cd6b7a4eb718defe352ebe3ccb5`. The candidate inventory stays private and its digest is separate from the eventual reference freeze.
+
+| Split | Clips | Original works | Narrated animation clips | Interview clips | Field reporting clips |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Calibration | 18 | 6 | 3 | 9 | 6 |
+| Held-out | 24 | 7 | 7 | 6 | 11 |
+
+Private caption-review materials include clip-relative frame samples in all three thirds for four calibration and 14 held-out candidates, paired with the matching source caption entries. Readability and spoken correspondence remain pending human verification. No human ratings have been collected.
 
 ## Corpus and reference freeze protocol
 
@@ -31,6 +40,8 @@ Record each observed cue in `caption_cues`, using clip-relative milliseconds. Li
 ### Blind collection and reference calculation
 
 Give each of two human raters an independently ordered blind copy labeled with opaque IDs and a consistent playback interface. Remove revealing file names and hide engine metadata, split, selection notes, model results and prior ratings. The raters complete and submit their ratings independently without discussing individual clips or revising scores in response to another rater. Preserve both original ratings. Each of the six criteria receives an integer from 0 to 10 or null with a reason if evidence is insufficient.
+
+The local helper `python -m scripts.prepare_calibration_raters $inventory $mediaRoot $newPacketDirectory` reads a candidate inventory with `clips` entries containing `id`, media-root-relative `path` and `sha256`. It verifies and copies the exact MP4 bytes into two independently shuffled packets, each with its own opaque filenames, playback links, blank CSV, and scoring anchors. Both 42-clip packets were generated and checked locally. Give each rater only their own `packet-a` or `packet-b` directory. Keep `private-coordinator-key.json`, the candidate inventory, source links and all sample-selection notes with the coordinator.
 
 | Original ratings for a criterion | Reference calculation |
 | --- | --- |
