@@ -120,6 +120,8 @@ def test_live_media_intake_and_restart(settings, media):
         assert connection.execute("SELECT count(*) FROM sources").fetchone() == (2,)
         assert {name for name, in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")} == {
             "sources", "processing_jobs", "engine_executions", "clips", "runner_lease", "source_ingestions",
+            "blind_review_sessions", "blind_review_items", "evaluations", "candidate_groups",
+            "candidate_group_members", "candidate_group_projection",
         }
     finally:
         connection.close()

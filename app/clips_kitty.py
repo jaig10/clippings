@@ -179,8 +179,10 @@ def _wait_http_ready(url: str, proc, timeout_seconds: float, token, assert_owner
         token.wait(0.25)
 
 
-def _write_provenance(path: Path, provenance: dict):
-    path.write_text(json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+def _write_provenance(path: Path, provenance: dict, storage):
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    storage.retry(lambda: os.replace(pending, path))
 
 
 def _engine_env(snapshot: dict, ollama_url: str, kitty_data: Path) -> dict[str, str]:
@@ -290,7 +292,7 @@ def produce_clips_kitty(
         "video_id": None,
         "job_id": None,
     }
-    _write_provenance(provenance_path, provenance)
+    _write_provenance(provenance_path, provenance, storage)
 
     source_file = (storage.root / source["stored_path"]).resolve(strict=True)
     if not source_file.is_relative_to(storage.sources) or not source_file.is_file():
@@ -370,7 +372,7 @@ def produce_clips_kitty(
                 )
                 provenance["model_ownership"] = "runner_owned"
                 ollama_url = bridge_base
-            _write_provenance(provenance_path, provenance)
+            _write_provenance(provenance_path, provenance, storage)
 
         service_proc = None
         if _port_is_bound(host, port):
@@ -432,7 +434,7 @@ def produce_clips_kitty(
                 label="API server",
             )
             provenance["health"] = health
-        _write_provenance(provenance_path, provenance)
+        _write_provenance(provenance_path, provenance, storage)
 
         assert_owner()
         assert_not_cancelled(token)
@@ -457,7 +459,7 @@ def produce_clips_kitty(
         job_id = submit.get("job_id")
         provenance["video_id"] = video_id
         provenance["job_id"] = job_id
-        _write_provenance(provenance_path, provenance)
+        _write_provenance(provenance_path, provenance, storage)
         if job_id is None or submit.get("already_processed"):
             raise IntakeError(
                 "ALREADY_PROCESSED",
@@ -525,7 +527,7 @@ def produce_clips_kitty(
         term_status = str(terminal_job.get("status") or "").lower()
         provenance["terminal_status"] = term_status
         provenance["finished_at"] = utc_stamp()
-        _write_provenance(provenance_path, provenance)
+        _write_provenance(provenance_path, provenance, storage)
 
         if term_status == "cancelled":
             raise ProcessCancelled

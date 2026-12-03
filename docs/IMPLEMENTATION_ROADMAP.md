@@ -72,7 +72,7 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 | Phase B2 | Asynchronous YouTube ingestion | **ACCEPTED**; commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0` |
 | Phase C | Clips Kitty adapter | **ACCEPTED**; commit `26183b9461cef06ed7090d3249e19531d9831e99` |
 | Phase D | OpenShorts adapter | **ACCEPTED**; commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c` |
-| Phase E | Comparison and evaluation | **AUTHORIZED — NEXT**; automatic evaluator decision requires review before implementation |
+| Phase E | Comparison and evaluation | **IN PROGRESS**; written evaluator design accepted at `e36ec045470f8f0940442706dfe17154772359c2`; Windows provider and calibration gates pending |
 | Phase F | Optional SupoClip adapter | Not authorized |
 
 Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
@@ -86,6 +86,8 @@ Phase C was accepted on 2026-12-03 at commit `26183b9461cef06ed7090d3249e19531d9
 The Phase D provenance gate review accepted `68b849467e093485d293cdbe86683aec53aa8be3` and authorized adapter implementation. The reviewer approved a private child lookup path verified against the configured absolute FFmpeg and FFprobe executables. The same configured paths are passed directly to the common validation tools. [OpenShorts provenance and compatibility decision](PHASE_D_PROVENANCE.md)
 
 Phase D was accepted on 2026-12-03 at `da6f279a73c66ee33fb7a947f5f974bd5140d75c`. The reviewer inspected the implementation and submitted Windows evidence for both transcript modes, cancellation, timeout and fail-closed verification. Phase E is authorized, with the separate scoring decision required before automatic scoring implementation. [Phase D evidence](PHASE_D_EVIDENCE.md)
+
+The Phase E reviewer accepted the written evaluator contract at `e36ec045470f8f0940442706dfe17154772359c2`. The local provider and held-out calibration remain unqualified. Continue the independently authorized comparison, playback, grouping and human-review work. [Phase E evaluator decision](PHASE_E_EVALUATOR_DECISION.md)
 
 Do not redo an accepted phase or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
 
@@ -312,7 +314,7 @@ The implementation LLM must:
 
 1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` and the Phase E scope, and inspect the current repository and working tree.
 2. Confirm that HEAD contains the accepted Phase D revision.
-3. Implement the authorized comparison, grouping, playback, blind-review and manual evaluation work. Submit the focused evaluator decision and wait for its review before implementing automatic scoring.
+3. Implement the authorized comparison, grouping, playback, blind-review and manual evaluation work. The written evaluator design is accepted. Qualify the native provider and obtain the remaining approval before implementing automatic scoring.
 4. Verify the Phase E acceptance criteria and submit the exact commit with the required evidence. Phase F, publishing and analytics remain outside this phase.
 
 ---
