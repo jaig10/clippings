@@ -1,0 +1,151 @@
+{
+  "source": "https://github.com/jaig10/clippings/actions/runs/47159848462",
+  "job_id": 144443967231,
+  "archive_sha256": "0a461af27a19e81560b3c852fe504dda7df503fdc10caa9f1d30f65476ea5174",
+  "run": {
+    "accepted_commit": "133690af073cc8f60ce458eb6859c1f0c4c3597c",
+    "run_id": "47159848462",
+    "runner_os": "Windows",
+    "run_attempt": "1",
+    "python": "Python 3.11.9",
+    "workflow_commit": "08433e61b60c94a1a565df620cda3c5d88b463b3",
+    "image_version": "20261129.381.1",
+    "runner_arch": "X64",
+    "image_os": "win22"
+  },
+  "preflight": {
+    "required": {
+      "physical_mib": 2816,
+      "commit_headroom_mib": 3584
+    },
+    "provider_launched": false,
+    "mode": "preflight",
+    "host": {
+      "os": "Windows",
+      "os_release": "10",
+      "os_version": "10.0.20348",
+      "architecture": "AMD64",
+      "processor": "AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD",
+      "logical_cpus": 4,
+      "python": "3.11.9"
+    },
+    "verified_assets": {
+      "server": "feea01ec6157fd042eef899ff2ae789fb1a1a0f9dab225145cddabf1b2e7ebba",
+      "model": "0cf76814555b8665149075b74ab6b5c1d428ea1d3d01c1918c12012e8d7c9f58",
+      "projector": "db9a3a1648cab1ebc3af4a2b0c8145dd8faebf6f7dd7b16e7dc1842229f14ac4"
+    },
+    "negative_responses_rejected": true,
+    "available": {
+      "physical_mib": 13976,
+      "commit_headroom_mib": 17020,
+      "total_physical_mib": 16378
+    },
+    "status": "PREFLIGHT_READY"
+  },
+  "qualification": {
+    "required": {
+      "physical_mib": 2816,
+      "commit_headroom_mib": 3584
+    },
+    "provider_launched": true,
+    "mode": "qualification",
+    "host": {
+      "os": "Windows",
+      "os_release": "10",
+      "os_version": "10.0.20348",
+      "architecture": "AMD64",
+      "processor": "AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD",
+      "logical_cpus": 4,
+      "python": "3.11.9"
+    },
+    "verified_assets": {
+      "server": "feea01ec6157fd042eef899ff2ae789fb1a1a0f9dab225145cddabf1b2e7ebba",
+      "model": "0cf76814555b8665149075b74ab6b5c1d428ea1d3d01c1918c12012e8d7c9f58",
+      "projector": "db9a3a1648cab1ebc3af4a2b0c8145dd8faebf6f7dd7b16e7dc1842229f14ac4"
+    },
+    "negative_responses_rejected": true,
+    "available": {
+      "physical_mib": 13968,
+      "commit_headroom_mib": 17017,
+      "total_physical_mib": 16378
+    },
+    "available_before_version_probe": {
+      "physical_mib": 13953,
+      "commit_headroom_mib": 16998,
+      "total_physical_mib": 16378
+    },
+    "binary_version": "version: 1.1.0-dev (build 12898, commit a3f7cb2b9)\nbuilt with Clang 22.1.8 for Windows x86_64",
+    "available_before_launch": {
+      "physical_mib": 13953,
+      "commit_headroom_mib": 16996,
+      "total_physical_mib": 16378
+    },
+    "startup_seconds": 2.063,
+    "frames": [
+      {
+        "expected": "red",
+        "observed": "red",
+        "seconds": 17.375
+      },
+      {
+        "expected": "blue",
+        "observed": "blue",
+        "seconds": 17.172
+      }
+    ],
+    "peak_job_commit_mib": 2735.25,
+    "cpu_only": true,
+    "cancelled_in_flight": true,
+    "provider_listener_closed": true,
+    "elapsed_seconds": 37.031,
+    "cleanup_confirmed": true,
+    "status": "QUALIFIED_SMOKE"
+  },
+  "processes": [
+    {
+      "timestamp": "2026-12-03T17:14:18.415797+00:00",
+      "event": "started",
+      "stage": "provider",
+      "pid": 2024,
+      "actual_pid": 2024,
+      "creation": 134407916582893553,
+      "executable": "llama-server.exe",
+      "arguments": [
+        "--model",
+        "<arg>",
+        "--mmproj",
+        "<arg>",
+        "--alias",
+        "<arg>",
+        "--host",
+        "<arg>",
+        "--port",
+        "<arg>",
+        "--api-key",
+        "<arg>",
+        "--ctx-size",
+        "<arg>",
+        "--threads",
+        "<arg>",
+        "--parallel",
+        "<arg>",
+        "--n-gpu-layers",
+        "<arg>",
+        "--no-mmproj-offload",
+        "--log-disable"
+      ],
+      "working_directory": "execution",
+      "ownership": "runner_owned"
+    },
+    {
+      "timestamp": "2026-12-03T17:14:54.873535+00:00",
+      "event": "cleaned",
+      "stage": "provider",
+      "pid": 2024,
+      "exit_code": 130,
+      "active_processes": 0,
+      "total_processes": 3
+    }
+  ],
+  "measured_profile_minimum_mib_each": 3932
+}

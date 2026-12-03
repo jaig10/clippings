@@ -23,6 +23,8 @@ The expanded inventory reached the candidate count minimums with 42 playable cli
 | Calibration | 18 | 6 | 3 | 9 | 6 |
 | Held-out | 24 | 7 | 7 | 6 | 11 |
 
+The reviewer accepted the candidate and packet progress checkpoint at `133690af073cc8f60ce458eb6859c1f0c4c3597c`. FFprobe inspection of the 42 source clips copied into both packets found only MP4 brand, encoder, stream handler and undefined-language tags. Candidate source names, split labels, selection notes and engine identifiers were absent from the inspected container, stream and chapter metadata.
+
 Private caption-review materials include clip-relative frame samples in all three thirds for four calibration and 14 held-out candidates, paired with the matching source caption entries. Readability and spoken correspondence remain pending human verification. No human ratings have been collected.
 
 ## Corpus and reference freeze protocol
