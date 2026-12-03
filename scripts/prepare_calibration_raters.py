@@ -11,9 +11,10 @@ from tempfile import TemporaryDirectory
 from scripts.verify_calibration_corpus import RUBRIC, index_rows, reject_duplicate_fields, require, verify_asset
 
 DOCUMENT = Path(__file__).resolve().parents[1] / "docs" / "PHASE_E_EVALUATOR_DECISION.md"
+RATING_FIELDS = ["label", *(field for criterion in RUBRIC for field in (criterion, f"{criterion}_reason"))]
 
 
-def write_packet(directory, candidates, media_root, rubric):
+def write_packet(directory, candidates, media_root, rubric, used_labels):
     directory.mkdir()
     media = directory / "clips"
     media.mkdir()
@@ -23,8 +24,9 @@ def write_packet(directory, candidates, media_root, rubric):
     for identifier in order:
         candidate = candidates[identifier]
         label = token_hex(12)
-        while label in key:
+        while label in used_labels:
             label = token_hex(12)
+        used_labels.add(label)
         filename = f"{label}.mp4"
         copyfile(media_root / candidate["path"], media / filename)
         verify_asset({"path": filename, "sha256": candidate["sha256"]}, media, "Rater clip")
@@ -32,9 +34,8 @@ def write_packet(directory, candidates, media_root, rubric):
 
     with (directory / "ratings.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
-        fields = [field for criterion in RUBRIC for field in (criterion, f"{criterion}_reason")]
-        writer.writerow(["label", *fields])
-        writer.writerows([label, *([""] * len(fields))] for label in key)
+        writer.writerow(RATING_FIELDS)
+        writer.writerows([label, *([""] * (len(RATING_FIELDS) - 1))] for label in key)
 
     items = "\n".join(f"<li><a href='clips/{label}.mp4'>{label}</a></li>" for label in key)
     (directory / "clips.html").write_text(
@@ -71,7 +72,8 @@ def prepare_packets(inventory, media_root, output):
     with TemporaryDirectory(prefix="calibration-raters-", dir=output.parent) as temp:
         staging = Path(temp) / "packets"
         staging.mkdir()
-        mappings = {packet: write_packet(staging / packet, candidates, media_root, rubric)
+        used_labels = set()
+        mappings = {packet: write_packet(staging / packet, candidates, media_root, rubric, used_labels)
                     for packet in ("packet-a", "packet-b")}
         (staging / "private-coordinator-key.json").write_text(json.dumps(mappings, indent=2) + "\n", encoding="utf-8")
         staging.rename(output)

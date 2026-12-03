@@ -45,6 +45,14 @@ Give each of two human raters an independently ordered blind copy labeled with o
 
 The local helper `python -m scripts.prepare_calibration_raters $inventory $mediaRoot $newPacketDirectory` reads a candidate inventory with `clips` entries containing `id`, media-root-relative `path` and `sha256`. It verifies and copies the exact MP4 bytes into two independently shuffled packets, each with its own opaque filenames, playback links, blank CSV, and scoring anchors. Both 42-clip packets were generated and checked locally. Give each rater only their own `packet-a` or `packet-b` directory. Keep `private-coordinator-key.json`, the candidate inventory, source links and all sample-selection notes with the coordinator.
 
+Preserve each returned sheet as UTF-8 CSV. Use the private coordinator directory containing the original packet files and its key. Supply two distinct pseudonymous rater IDs and a new output filename.
+
+```powershell
+python -m scripts.import_calibration_ratings $inventory $packets $returnA $returnB $newReviewFile --rater-a human-a --rater-b human-b
+```
+
+The importer rejects incomplete or swapped sheets, verifies that the inventory hashes match the exact MP4 bytes under the returned opaque labels, and preserves each original score and reason. It records the submitted-byte digests and which criteria require a separate blind adjudication. Keep the output private. Confirm actual rater independence and verify caption evidence separately before accepting the imported ratings into a corpus freeze.
+
 | Original ratings for a criterion | Reference calculation |
 | --- | --- |
 | Two numeric ratings differing by at most two points | Use their arithmetic mean. |
