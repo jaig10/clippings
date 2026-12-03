@@ -1,0 +1,176 @@
+{
+  "platform": "Native Windows",
+  "tested_implementation_commit": "b78a534e9751d9b58067522cc27e99da55df2953",
+  "method": "Separate API and Runner processes, unique storage per case, actual pinned OpenShorts CLI and common publication pipeline.",
+  "cases": {
+    "external": {
+      "job_status": "SUCCEEDED",
+      "execution_status": "SUCCEEDED",
+      "error_code": null,
+      "exit_code_recorded_in_sqlite": 0,
+      "transcript_mode": "external",
+      "transcript_sha256": "e015eb02c1e8b78bfe93d8703f9bb5422476d72128e4b7f6690d21f9d8a7349a",
+      "process_receipt": {
+        "timestamp": "2026-12-03T05:28:34.899675+00:00",
+        "event": "cleaned",
+        "stage": "openshorts",
+        "exit_code": 0,
+        "active_processes": 0,
+        "total_processes": 22
+      },
+      "provider_listener_closed": true,
+      "launcher_events": [
+        "WIN_MODEL_START score cap=192 read_timeout=75",
+        "WIN_MODEL_END score seconds=7.52 prompt_tokens=376 completion_tokens=37 finish=stop",
+        "WIN_MODEL_START detail cap=448 read_timeout=120",
+        "WIN_MODEL_END detail seconds=9.77 prompt_tokens=420 completion_tokens=48 finish=stop",
+        "WIN_RENDER_END seconds=31.62 delivered=1",
+        "WIN_JOB_END {\"elapsed_seconds\": 71.84, \"active_processes\": 0, \"total_processes\": 18, \"cpu_user_seconds\": 147.84, \"cpu_kernel_seconds\": 22.86, \"peak_job_commit_mib\": 1735.8, \"peak_process_commit_mib\": 859.0}"
+      ],
+      "ffprobe": {
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920,
+            "r_frame_rate": "12/1"
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "r_frame_rate": "0/0"
+          }
+        ],
+        "format": {
+          "duration": "25.100000",
+          "size": "8020266"
+        }
+      },
+      "full_decode_exit_code": 0,
+      "sqlite_integrity": "ok",
+      "clip": {
+        "duration_seconds": 25.1,
+        "size_bytes": 8020266,
+        "sha256": "88e9c5d7bd31c8c94952ac3ad4c83a314569863d5749719d916bd07d9d23f42c",
+        "width": 1080,
+        "height": 1920,
+        "source_start_seconds": 0.0,
+        "source_end_seconds": 25.02,
+        "video_codec": "h264",
+        "audio_codec": "aac"
+      }
+    },
+    "local": {
+      "job_status": "SUCCEEDED",
+      "execution_status": "SUCCEEDED",
+      "error_code": null,
+      "exit_code_recorded_in_sqlite": 0,
+      "transcript_mode": "local_asr",
+      "transcript_sha256": "020d0213f5b4f10b307be6a0c81c9826a0c0a9de53d728ff4b55507763d7792e",
+      "process_receipt": {
+        "timestamp": "2026-12-03T05:30:19.763432+00:00",
+        "event": "cleaned",
+        "stage": "openshorts",
+        "exit_code": 0,
+        "active_processes": 0,
+        "total_processes": 24
+      },
+      "provider_listener_closed": true,
+      "launcher_events": [
+        "WIN_MODEL_START score cap=192 read_timeout=75",
+        "WIN_MODEL_END score seconds=7.77 prompt_tokens=376 completion_tokens=37 finish=stop",
+        "WIN_MODEL_START detail cap=448 read_timeout=120",
+        "WIN_MODEL_END detail seconds=11.50 prompt_tokens=420 completion_tokens=48 finish=stop",
+        "WIN_RENDER_END seconds=35.52 delivered=1",
+        "WIN_JOB_END {\"elapsed_seconds\": 89.67, \"active_processes\": 0, \"total_processes\": 20, \"cpu_user_seconds\": 163.7, \"cpu_kernel_seconds\": 29.48, \"peak_job_commit_mib\": 1834.0, \"peak_process_commit_mib\": 1342.8}"
+      ],
+      "ffprobe": {
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920,
+            "r_frame_rate": "12/1"
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "r_frame_rate": "0/0"
+          }
+        ],
+        "format": {
+          "duration": "25.100000",
+          "size": "8020266"
+        }
+      },
+      "full_decode_exit_code": 0,
+      "sqlite_integrity": "ok",
+      "clip": {
+        "duration_seconds": 25.1,
+        "size_bytes": 8020266,
+        "sha256": "88e9c5d7bd31c8c94952ac3ad4c83a314569863d5749719d916bd07d9d23f42c",
+        "width": 1080,
+        "height": 1920,
+        "source_start_seconds": 0.0,
+        "source_end_seconds": 25.02,
+        "video_codec": "h264",
+        "audio_codec": "aac"
+      }
+    },
+    "cancel": {
+      "job_status": "CANCELLED",
+      "execution_status": "CANCELLED",
+      "error_code": "CANCELLED",
+      "exit_code_recorded_in_sqlite": null,
+      "transcript_mode": "external",
+      "transcript_sha256": "e015eb02c1e8b78bfe93d8703f9bb5422476d72128e4b7f6690d21f9d8a7349a",
+      "process_receipt": {
+        "timestamp": "2026-12-03T05:31:01.905485+00:00",
+        "event": "cleaned",
+        "stage": "openshorts",
+        "exit_code": 130,
+        "active_processes": 0,
+        "total_processes": 14
+      },
+      "provider_listener_closed": true,
+      "launcher_events": [
+        "WIN_MODEL_START score cap=192 read_timeout=75",
+        "WIN_CANCEL {\"reason\": \"requested\"}",
+        "WIN_JOB_END {\"elapsed_seconds\": 28.73, \"active_processes\": 0, \"total_processes\": 10, \"cpu_user_seconds\": 10.97, \"cpu_kernel_seconds\": 8.83, \"peak_job_commit_mib\": 716.0, \"peak_process_commit_mib\": 447.3}"
+      ]
+    },
+    "timeout": {
+      "job_status": "FAILED",
+      "execution_status": "TIMED_OUT",
+      "error_code": "ENGINE_TIMEOUT",
+      "exit_code_recorded_in_sqlite": 124,
+      "transcript_mode": "external",
+      "transcript_sha256": "e015eb02c1e8b78bfe93d8703f9bb5422476d72128e4b7f6690d21f9d8a7349a",
+      "process_receipt": {
+        "timestamp": "2026-12-03T05:31:18.485520+00:00",
+        "event": "cleaned",
+        "stage": "openshorts",
+        "exit_code": 124,
+        "active_processes": 0,
+        "total_processes": 12
+      },
+      "provider_listener_closed": true,
+      "launcher_events": [
+        "WIN_CANCEL {\"reason\": \"overall deadline\"}",
+        "WIN_JOB_END {\"elapsed_seconds\": 6.09, \"active_processes\": 0, \"total_processes\": 8, \"cpu_user_seconds\": 2.48, \"cpu_kernel_seconds\": 2.02, \"peak_job_commit_mib\": 334.7, \"peak_process_commit_mib\": 238.8}"
+      ]
+    },
+    "mismatch": {
+      "job_status": "FAILED",
+      "execution_status": "UNAVAILABLE",
+      "error_code": "UNAVAILABLE",
+      "exit_code_recorded_in_sqlite": null,
+      "transcript_mode": null,
+      "transcript_sha256": null,
+      "launcher_started": false,
+      "launcher_events": []
+    }
+  }
+}
