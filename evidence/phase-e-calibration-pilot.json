@@ -1,0 +1,278 @@
+{
+  "status": "CALIBRATION_CANDIDATES",
+  "frozen": false,
+  "human_ratings": 0,
+  "date": "2026-12-03",
+  "validation": "Windows FFmpeg and FFprobe 9.1 Essentials",
+  "sources": [
+    {
+      "file": "nasa-moon-far-side.webm",
+      "category": "narrated animation",
+      "publisher": "NASA Scientific Visualization Studio",
+      "duration_seconds": 113.069,
+      "page": "https://svs.gsfc.nasa.gov/4253/",
+      "usage": "https://svs.gsfc.nasa.gov/help/",
+      "media_url": "https://svs.gsfc.nasa.gov/vis/a000000/a004200/a004253/G2015-013_ViewfromOtherSide_MASTER_appletv.webm",
+      "caption_file": "nasa-moon-far-side.srt",
+      "caption_url": "https://svs.gsfc.nasa.gov/vis/a000000/a004200/a004253/G2015-013_ViewfromOtherSide.en_US.srt",
+      "sha256": "a88330fff05173c4ed9cb8b942f6959885b594bc1af7bfce51a90a78a8e66686",
+      "caption_sha256": "efc5606e4e5a628ef3f4157813c1662a5569c361ca072a6b8f57be701f731d7f"
+    },
+    {
+      "file": "nps-oral-history.mp4",
+      "category": "interview",
+      "publisher": "NPS Park History Program",
+      "duration_seconds": 1625.25,
+      "page": "https://www.nps.gov/media/video/view.htm?id=7DFA167F-495E-48EC-AEF9-66E6710484B8",
+      "usage": "https://www.nps.gov/media/video/view.htm?id=7DFA167F-495E-48EC-AEF9-66E6710484B8",
+      "media_url": "https://www.nps.gov/nps-audiovideo/audiovideo/cdbf96d6-c19e-4928-8a18-4a46c87cde3f480p.mp4",
+      "caption_file": "nps-oral-history.vtt",
+      "caption_url": "https://www.nps.gov/nps-audiovideo/closed-caption/F7F612E9-9DDB-879E-FD0725D3C6B5B2D8.vtt",
+      "sha256": "669f9f8b60b5a7f05aa42f56f94a8a39bb9c4af77e4d5b97124cf478e1b6cdff",
+      "caption_sha256": "cdad9005ef67d109b5bd8a4d2adc13e44406459b14a86cbacbc06e39caf6ee9b"
+    },
+    {
+      "file": "usgs-cascading-hazards.mp4",
+      "category": "vertical field reporting",
+      "publisher": "USGS Office of Communications",
+      "duration_seconds": 47.033,
+      "page": "https://www.usgs.gov/media/videos/cascading-hazards-earthquake-triggered-landslides",
+      "usage": "https://www.usgs.gov/media/videos/cascading-hazards-earthquake-triggered-landslides",
+      "media_url": "https://usgs-ocapsv2-public-input-media.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/media/video/CascadingHazards_video.mp4",
+      "sha256": "1a94f32b22c36bc5394709948ee45bd107dc91bdb7831d44d90c26442aa5e5b6"
+    }
+  ],
+  "clips": [
+    {
+      "id": "cal-pilot-01",
+      "source": "nasa-moon-far-side.webm",
+      "source_sha256": "a88330fff05173c4ed9cb8b942f6959885b594bc1af7bfce51a90a78a8e66686",
+      "start": 8.13,
+      "end": 40.88,
+      "captions": "nasa-moon-far-side.srt",
+      "audio": "normal",
+      "sha256": "bbf3a1494b606423f748fad8ea05bb30c75a0d91bf1e5ea28dddfb9d446c2883",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 854,
+            "height": 480
+          },
+          {
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "32.766099"
+        }
+      },
+      "full_decode": true
+    },
+    {
+      "id": "cal-pilot-02",
+      "source": "nasa-moon-far-side.webm",
+      "source_sha256": "a88330fff05173c4ed9cb8b942f6959885b594bc1af7bfce51a90a78a8e66686",
+      "start": 22.0,
+      "end": 42.0,
+      "captions": null,
+      "audio": "quiet",
+      "sha256": "3efcd8a14a6d2813b81763f8ffb3f5582ed58d95df354588d706138d12be4f65",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 854,
+            "height": 480
+          },
+          {
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "20.020020"
+        }
+      },
+      "full_decode": true
+    },
+    {
+      "id": "cal-pilot-03",
+      "source": "nasa-moon-far-side.webm",
+      "source_sha256": "a88330fff05173c4ed9cb8b942f6959885b594bc1af7bfce51a90a78a8e66686",
+      "start": 40.88,
+      "end": 63.6,
+      "captions": "nasa-moon-far-side.srt",
+      "audio": "normal",
+      "sha256": "605bb37204b07c8927aed33b1bd1707cf02f4a4e005ae38eb60ec7c80173500f",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 854,
+            "height": 480
+          },
+          {
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "22.722723"
+        }
+      },
+      "full_decode": true
+    },
+    {
+      "id": "cal-pilot-04",
+      "source": "nps-oral-history.mp4",
+      "source_sha256": "669f9f8b60b5a7f05aa42f56f94a8a39bb9c4af77e4d5b97124cf478e1b6cdff",
+      "start": 54.3,
+      "end": 80.7,
+      "captions": "nps-oral-history.vtt",
+      "audio": "normal",
+      "sha256": "acad0479aa0ebc14117b9d9b1f321f11d80c3c2f159558c47dabca23468edede",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 854,
+            "height": 480
+          },
+          {
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "26.416667"
+        }
+      },
+      "full_decode": true
+    },
+    {
+      "id": "cal-pilot-05",
+      "source": "nps-oral-history.mp4",
+      "source_sha256": "669f9f8b60b5a7f05aa42f56f94a8a39bb9c4af77e4d5b97124cf478e1b6cdff",
+      "start": 13.0,
+      "end": 39.61,
+      "captions": null,
+      "audio": "quiet",
+      "sha256": "f4034321ae0b94deb82b5a156028bc482ac4e474cd419cd6e46ae74ae12fc9c1",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 854,
+            "height": 480
+          },
+          {
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "26.625000"
+        }
+      },
+      "full_decode": true
+    },
+    {
+      "id": "cal-pilot-06",
+      "source": "nps-oral-history.mp4",
+      "source_sha256": "669f9f8b60b5a7f05aa42f56f94a8a39bb9c4af77e4d5b97124cf478e1b6cdff",
+      "start": 122.0,
+      "end": 150.0,
+      "captions": "nps-oral-history.vtt",
+      "audio": "normal",
+      "sha256": "790d192f26e42a0e01b243ccd4db537eddb2b577ba280d8719131ad2da3d4abb",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 854,
+            "height": 480
+          },
+          {
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "28.000000"
+        }
+      },
+      "full_decode": true
+    },
+    {
+      "id": "cal-pilot-07",
+      "source": "usgs-cascading-hazards.mp4",
+      "source_sha256": "1a94f32b22c36bc5394709948ee45bd107dc91bdb7831d44d90c26442aa5e5b6",
+      "start": 0.0,
+      "end": 47.0,
+      "captions": null,
+      "audio": "normal",
+      "sha256": "f8f80bb5f0e9a54c9d659755e626ec85756744465e2e79f1ec63bca3aa92ca02",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 270,
+            "height": 480
+          },
+          {
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "47.000000"
+        }
+      },
+      "full_decode": true
+    },
+    {
+      "id": "cal-pilot-08",
+      "source": "usgs-cascading-hazards.mp4",
+      "source_sha256": "1a94f32b22c36bc5394709948ee45bd107dc91bdb7831d44d90c26442aa5e5b6",
+      "start": 11.0,
+      "end": 34.0,
+      "captions": null,
+      "audio": "muted",
+      "sha256": "fcddda7dd275f1cc09a9cc58e571048524cca52a4b1792b9ca6d66580e155788",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 270,
+            "height": 480
+          }
+        ],
+        "format": {
+          "duration": "23.000000"
+        }
+      },
+      "full_decode": true
+    },
+    {
+      "id": "cal-pilot-09",
+      "source": "usgs-cascading-hazards.mp4",
+      "source_sha256": "1a94f32b22c36bc5394709948ee45bd107dc91bdb7831d44d90c26442aa5e5b6",
+      "start": 25.0,
+      "end": 47.0,
+      "captions": null,
+      "audio": "normal",
+      "sha256": "895806f837720b32ed0fbbf48ee042e0fc0c5afe384ff5081eefc70fe26e1ef1",
+      "probe": {
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 270,
+            "height": 480
+          },
+          {
+            "codec_type": "audio"
+          }
+        ],
+        "format": {
+          "duration": "22.000000"
+        }
+      },
+      "full_decode": true
+    }
+  ]
+}

@@ -9,17 +9,17 @@ from hashlib import file_digest
 import json
 import os
 from pathlib import Path
+import platform
 import secrets
 import socket
 import struct
 import subprocess
+import sys
 from threading import Event
 import time
 import zlib
 
 import httpx
-
-from app.processes import start_owned_process
 
 PINNED = {
     "server": "feea01ec6157fd042eef899ff2ae789fb1a1a0f9dab225145cddabf1b2e7ebba",
@@ -53,7 +53,16 @@ def capacity():
     return {
         "physical_mib": performance.physical_available * performance.page_size // MIB,
         "commit_headroom_mib": pages * performance.page_size // MIB,
+        "total_physical_mib": performance.physical_total * performance.page_size // MIB,
     }
+
+
+def check_capacity(evidence, field):
+    available = evidence[field] = capacity()
+    if any(available[key] < limit for key, limit in MINIMUM.items()):
+        evidence["status"] = "RESOURCE_UNAVAILABLE"
+        return False
+    return True
 
 
 def image_data(color):
@@ -105,24 +114,24 @@ def request_color(client, color, timeout=90):
     return decode_output(response.json())
 
 
-def qualify(args, evidence):
-    from app.windows_process import ExtendedLimits, check, query_job
-
+def verify_assets(args, evidence):
+    verified = evidence["verified_assets"] = {}
     for name, expected in PINNED.items():
         with getattr(args, name).open("rb") as file:
-            if file_digest(file, "sha256").hexdigest() != expected:
-                raise ValueError("Provider asset differs from the accepted qualification candidate.")
-    evidence["verified_assets"] = PINNED
-    evidence["available"] = capacity()
-    if any(evidence["available"][key] < limit for key, limit in MINIMUM.items()):
-        evidence.update(status="RESOURCE_UNAVAILABLE", provider_launched=False)
+            actual = file_digest(file, "sha256").hexdigest()
+        if actual != expected:
+            raise ValueError(f"Unexpected pinned asset hash: {name}.")
+        verified[name] = actual
+
+
+def qualify(args, evidence):
+    from app.processes import start_owned_process
+    from app.windows_process import ExtendedLimits, check, query_job
+
+    if not check_capacity(evidence, "available_before_version_probe"):
         return
     evidence["binary_version"] = subprocess.check_output([str(args.server), "--version"], stderr=subprocess.STDOUT,
                                                         timeout=5, text=True).strip()
-    evidence["available_before_launch"] = capacity()
-    if any(evidence["available_before_launch"][key] < limit for key, limit in MINIMUM.items()):
-        evidence.update(status="RESOURCE_UNAVAILABLE", provider_launched=False)
-        return
     with socket.socket() as port_probe:
         port_probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         port_probe.bind(("127.0.0.1", 0))
@@ -140,6 +149,8 @@ def qualify(args, evidence):
     environment["CUDA_VISIBLE_DEVICES"] = "-1"
     with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, follow_redirects=False,
                       headers={"Authorization": f"Bearer {token}"}, timeout=httpx.Timeout(90, connect=2)) as client:
+        if not check_capacity(evidence, "available_before_launch"):
+            return
         with start_owned_process(command, args.output, "provider", cancel, 8, lambda: None, env=environment) as owned:
             evidence["provider_launched"] = True
             while time.monotonic() - start < 60:
@@ -165,7 +176,6 @@ def qualify(args, evidence):
                                            "seconds": round(time.monotonic() - started, 3)})
                 if result != color:
                     raise ValueError("Provider did not distinguish the two controlled frames.")
-            evidence["negative_responses_rejected"] = True
             stats = ExtendedLimits()
             check(query_job(owned.containment.handle, 9, ctypes.byref(stats), ctypes.sizeof(stats), None))
             evidence["peak_job_commit_mib"] = round(stats.memory[3] / MIB, 2)
@@ -199,18 +209,35 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in (*PINNED, "output"):
         parser.add_argument(f"--{name}", required=True, type=lambda value: Path(value).resolve())
+    parser.add_argument("--preflight-only", action="store_true", help="Verify assets and capacity without executing the server.")
     args = parser.parse_args()
     args.output.mkdir(exist_ok=False)
-    evidence = {"required": MINIMUM, "provider_launched": False}
+    evidence = {
+        "required": MINIMUM, "provider_launched": False,
+        "mode": "preflight" if args.preflight_only else "qualification",
+        "host": {
+            "os": platform.system(), "os_release": platform.release(), "os_version": platform.version(),
+            "architecture": platform.machine(), "processor": platform.processor(),
+            "logical_cpus": os.cpu_count(), "python": platform.python_version(),
+        },
+    }
     try:
+        if sys.platform != "win32":
+            raise RuntimeError("Native Windows is required for qualification.")
+        verify_assets(args, evidence)
         validate_negative_responses()
-        qualify(args, evidence)
+        evidence["negative_responses_rejected"] = True
+        if check_capacity(evidence, "available"):
+            if args.preflight_only:
+                evidence["status"] = "PREFLIGHT_READY"
+            else:
+                qualify(args, evidence)
     except (OSError, ValueError, RuntimeError, httpx.HTTPError, subprocess.SubprocessError) as exc:
         evidence.update(status="FAILED", error_type=type(exc).__name__)
     finally:
         (args.output / "result.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(evidence["status"])
-    return {"QUALIFIED_SMOKE": 0, "RESOURCE_UNAVAILABLE": 3}.get(evidence["status"], 1)
+    return {"QUALIFIED_SMOKE": 0, "PREFLIGHT_READY": 0, "RESOURCE_UNAVAILABLE": 3}.get(evidence["status"], 1)
 
 
 if __name__ == "__main__":

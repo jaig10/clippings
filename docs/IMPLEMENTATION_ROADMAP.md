@@ -316,8 +316,9 @@ The implementation LLM must:
 
 1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` and the Phase E scope, and inspect the current repository and working tree.
 2. Confirm that HEAD contains the accepted Phase E core revision and verify the latest independent review decision.
-3. Run the pinned native Windows provider harness on a host that meets the recorded preflight minimums. Preserve the runtime, schema, resource usage, cancellation and cleanup evidence. Submit the runtime qualification and held-out calibration evidence for independent review. Obtain approval before implementing automatic scoring.
-4. Verify the remaining Phase E acceptance criteria and submit the exact commit with the required evidence. Phase F, publishing and analytics remain outside this phase.
+3. Prepare the source-disjoint calibration and held-out corpus and independent blind human references. This preparation is authorized while provider qualification is pending. Freeze the held-out clips, references and rules before any held-out model run. [Calibration preparation and Windows preflight](PHASE_E_CALIBRATION_PREPARATION.md)
+4. Run the pinned native Windows provider harness on a host that meets the recorded preflight minimums. Preserve the runtime, schema, resource usage, cancellation and cleanup evidence. Submit the runtime qualification and held-out calibration evidence for independent review. Obtain approval before implementing automatic scoring.
+5. Verify the remaining Phase E acceptance criteria and submit the exact commit with the required evidence. Phase F, publishing and analytics remain outside this phase.
 
 ---
 

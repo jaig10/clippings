@@ -1,0 +1,29 @@
+{
+  "required": {
+    "physical_mib": 2816,
+    "commit_headroom_mib": 3584
+  },
+  "provider_launched": false,
+  "mode": "preflight",
+  "host": {
+    "os": "Windows",
+    "os_release": "10",
+    "os_version": "10.0.26300",
+    "architecture": "AMD64",
+    "processor": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
+    "logical_cpus": 8,
+    "python": "3.11.18"
+  },
+  "verified_assets": {
+    "server": "feea01ec6157fd042eef899ff2ae789fb1a1a0f9dab225145cddabf1b2e7ebba",
+    "model": "0cf76814555b8665149075b74ab6b5c1d428ea1d3d01c1918c12012e8d7c9f58",
+    "projector": "db9a3a1648cab1ebc3af4a2b0c8145dd8faebf6f7dd7b16e7dc1842229f14ac4"
+  },
+  "negative_responses_rejected": true,
+  "available": {
+    "physical_mib": 886,
+    "commit_headroom_mib": 3400,
+    "total_physical_mib": 7942
+  },
+  "status": "RESOURCE_UNAVAILABLE"
+}
