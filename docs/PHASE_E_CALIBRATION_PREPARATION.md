@@ -14,11 +14,42 @@ Three published originals provide narrated animation, a two-person interview, an
 
 Rendered captioned variants use the publisher caption track at the matching source time. Quiet variants scale the original audio by 0.18. The muted variant omits the audio stream. A missing supplied caption track does not imply that the entire picture is free of text. Each pilot clip passed FFprobe inspection and full FFmpeg decode. The intended edit characteristics are selection notes. Editorial reference scores require the independent ratings below.
 
-## Remaining corpus and reference freeze
+## Corpus and reference freeze protocol
 
-1. Expand to at least 18 calibration and 24 held-out clips across at least three categories. Assign each original work and all its derivatives to one split. Keep different intended edit quality, caption and audio conditions. Record source rights, clip lineage, exact hashes and inclusion or exclusion decisions before rating.
-2. Give each of two human raters an independently ordered blind copy labeled with opaque IDs. Hide engine identity, split, selection notes, model results and all prior ratings. Use the [approved anchors](PHASE_E_EVALUATOR_DECISION.md#evidence-requirements-and-scoring-anchors), including null for insufficient evidence. Preserve both original ratings. Have a third blind human rater adjudicate criterion differences greater than two points before seeing any model result. Average the two numeric ratings otherwise. Record unsupported criteria as unscored.
-3. Freeze source and clip hashes, dataset membership, the rubric and weights, original ratings, adjudications, and reproducible reference calculations. Keep media and private rating records local. Record the held-out manifest digest before model testing. The separate qualification step and all [calibration thresholds](PHASE_E_EVALUATOR_DECISION.md#calibration-and-degraded-operation) apply to the later experiment.
+### Source separation and coverage
+
+Expand to at least 18 calibration and 24 held-out clips. Use at least three categories in each split. Assign each original work one stable ID and one split. Other encodes, excerpts or edits inherit that ID and split. The held-out set uses different original works from all calibration works, including the three pilot originals. Report the number of clips and distinct original works per split and category. Record publisher authorization, source and clip SHA-256, source-to-clip lineage and a clip-level inclusion or exclusion reason. Keep different intended edit quality, caption and audio conditions. During analysis, report how many original held-out works contribute to decisive pairs alongside the approved pair count.
+
+### Caption evidence
+
+Record `caption_track` for a supplied subtitle or caption input. Separately record `visible_caption_evidence` for the rendered clip. Caption accuracy requires at least three distinct readable caption cues spanning the opening, middle and ending that match timestamped speech. Apply the same coverage rule to visible captions already embedded in an original. Assess observable word or timing errors with the [approved anchors](PHASE_E_EVALUATOR_DECISION.md#evidence-requirements-and-scoring-anchors). When cues cannot be read, timed or paired with speech, the criterion is null with a reason. A sidecar provides transcript evidence and requires corroborating visible cues for caption accuracy.
+
+### Blind collection and reference calculation
+
+Give each of two human raters an independently ordered blind copy labeled with opaque IDs and a consistent playback interface. Remove revealing file names and hide engine metadata, split, selection notes, model results and prior ratings. The raters complete and submit their ratings independently without discussing individual clips or revising scores in response to another rater. Preserve both original ratings. Each of the six criteria receives an integer from 0 to 10 or null with a reason if evidence is insufficient.
+
+| Original ratings for a criterion | Reference calculation |
+| --- | --- |
+| Two numeric ratings differing by at most two points | Use their arithmetic mean. |
+| Two numeric ratings differing by more than two points | Use a third independent human rating for that criterion. Hide the original numeric scores, the raters' identities and model results from the adjudicator. Preserve the adjudication separately. If the adjudicator records null with a reason, the reference is null. |
+| One or both original ratings null | Record a null reference and preserve the original reasons. A single numeric rating is insufficient for an independent reference. |
+
+Use the approved weights for all assessed criteria. For a full weighted reference require all six. For a provisional group require the same assessed subset and include story, hook and framing. Normalize the weights over that exact subset. Freeze source and clip hashes, dataset membership, the rubric and weights, original ratings, adjudications and reproducible reference calculations. Keep media and private rating records local. Record the held-out manifest digest before model testing. The separate qualification step and all [calibration thresholds](PHASE_E_EVALUATOR_DECISION.md#calibration-and-degraded-operation) apply to the later experiment.
+
+### Private manifest verification
+
+Run `python -m scripts.verify_calibration_corpus $manifest $mediaRoot` from the repository Python environment. The command reads the final manifest and media without changing them. It verifies actual source and clip hashes, split and rating consistency, and prints the SHA-256 of the exact manifest bytes with its split counts. Freeze that digest before held-out inference. The manifest uses the following fields.
+
+| Level | Required fields |
+| --- | --- |
+| Manifest | `rubric_version` (`"1"`), `weights` from the application rubric, `frozen_before_held_out_inference` attestation, `sources`, `clips` |
+| Source | `id`, stable `work_id`, canonical original-work `origin`, `split` (`calibration` or `held_out`), `category`, documented `authorization`, `duration_ms`, media-root-relative `path`, `sha256` |
+| Clip | `id`, `source_id`, `source_sha256`, `split`, `start_ms`, `end_ms`, `path`, `sha256`, `inclusion_reason`, `ffprobe_passed`, `full_decode`, `caption_track`, `visible_caption_evidence`, `ratings`, `reference` and `adjudications` when required |
+| Original rating | Pseudonymous rater `id` and `criteria` keyed by `story`, `hook`, `framing`, `captions`, `ending`, `editing`. Each criterion contains `score` and a `reason` if null. |
+| Adjudication | Map keyed by criterion. Store the third `rater_id`, `score` and a `reason` if null. |
+| Reference | `criteria` with the derived numeric values or null, plus `weighted_score_ratio` as a reduced `[numerator, denominator]` or null. |
+
+The verifier checks the consistency of stored claims. Retain separate local evidence for the rights assessment, original-work identity across different encodes, media validation, rater independence, and timing of the freeze. Keep a private exclusion log for candidates that never enter the manifest. The pilot evidence predates the freeze and has no independent ratings.
 
 ## Portable native Windows preflight
 
