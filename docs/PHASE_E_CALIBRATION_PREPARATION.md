@@ -1,6 +1,6 @@
 # Phase E calibration preparation
 
-The independent reviewer authorized corpus preparation, blind human references, offline validation and analysis tools, and portable Windows preflight while provider qualification is pending. The original thresholds and the separate approvals for automatic scoring and later phases still apply. [Accepted evaluator design](PHASE_E_EVALUATOR_DECISION.md)
+The independent reviewer authorized corpus preparation, blind human references, offline validation and analysis tools, and portable Windows preflight while provider qualification is pending. The reviewer accepted the calibration pilot and preflight checkpoint at `bbb098f83302a6d13d9fa1778ffdab926b0aea8a` and accepted the caption-evidence correction and reference classification at `80a281f05edce0dec81a5dfc31a47df519568d1d`. The original thresholds and the separate approvals for automatic scoring and later phases still apply. [Accepted evaluator design](PHASE_E_EVALUATOR_DECISION.md)
 
 ## Calibration pilot
 
@@ -13,6 +13,8 @@ Three published originals provide narrated animation, a two-person interview, an
 | Vertical field reporting | USGS Office of Communications, *Cascading Hazards: Earthquake Triggered Landslides*. The item lists public-domain usage. [Original and usage](https://www.usgs.gov/media/videos/cascading-hazards-earthquake-triggered-landslides) |
 
 Rendered captioned variants use the publisher caption track at the matching source time. Quiet variants scale the original audio by 0.18. The muted variant omits the audio stream. A missing supplied caption track does not imply that the entire picture is free of text. Each pilot clip passed FFprobe inspection and full FFmpeg decode. The intended edit characteristics are selection notes. Editorial reference scores require the independent ratings below.
+
+The first held-out candidate batch contains nine technical passes from three additional original works in narrated animation, interview and field reporting. The candidate receipt records source authorization, original-work IDs, source/clip hashes, edit intervals, intended coverage variation and both media checks. It stays private with the media. Its SHA-256 is `e14fe62ce981f4d58533d077c512a73efa14e4e4f141cc5707f860a784dbf6d3`. The original-work IDs and source bytes are distinct from the three calibration originals. Both candidate sets are still open and neither has human references. The held-out receipt digest identifies the batch and is separate from the eventual freeze digest.
 
 ## Corpus and reference freeze protocol
 
