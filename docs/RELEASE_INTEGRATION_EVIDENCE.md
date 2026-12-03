@@ -2,18 +2,23 @@
 
 ## 1. Scope and Baseline
 
-- **Starting repository commit:** `e59f27c7f0d5ac339c82ee277554bd2e426fd24e` (`Enforce native engine resource preflight for release integration`), built on accepted scope amendment `3e37692e0d8c02971520b5685b7b8fce8a4dc215` and accepted Phase A–E Core baselines.
-- **Reviewer scope decision (`docs/IMPLEMENTATION_ROADMAP.md` Sections 10 & 11):**
-  - Phase F (SupoClip remote adapter) is `INTENTIONALLY_DEFERRED_FOR_INITIAL_RELEASE`.
+- **Tested runtime baseline commit:** `e59f27c7f0d5ac339c82ee277554bd2e426fd24e` (`Enforce native engine resource preflight for release integration`), built on accepted scope amendment `3e37692e0d8c02971520b5685b7b8fce8a4dc215` and accepted Phase A–E Core baselines.
+- **Documentation & evidence commits on top of `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`:**
+  - `654e95ceff1d4fe0bb15575882d2c7c512b8c798` (`Complete initial-release integration verification and LLD reconciliation`): added/updated `docs/LLD.md`, `docs/RELEASE_INTEGRATION_EVIDENCE.md`, and `evidence/release-integration-windows.json` with **zero application/source/runtime code changes**.
+  - This closure commit modifies **documentation files only** (`docs/IMPLEMENTATION_ROADMAP.md` and `docs/RELEASE_INTEGRATION_EVIDENCE.md`), again with **zero application/source/runtime code changes** relative to tested commit `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`.
+- **Provenance of `evidence/release-integration-windows.json`:** The live Windows runtime integration run was executed directly against `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`; its `"repo_commit": "e59f27c7f0d5ac339c82ee277554bd2e426fd24e"` field truthfully identifies the exact code revision executed and has not been rewritten. Because all subsequent commits modify only documentation and evidence records (`docs/` and `evidence/`), no application runtime behaviour changed after `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`.
+- **Reviewer scope decision (`docs/IMPLEMENTATION_ROADMAP.md` Sections 4, 10 & 11):**
+  - Phase F (SupoClip remote adapter) is `INTENTIONALLY_DEFERRED_FOR_INITIAL_RELEASE` (no Linux endpoint configured; SupoClip adapter and remote integration test deferred).
   - LLD Section 22 criterion 17 (SupoClip HTTPS default transport) is explicitly **DEFERRED** with Phase F.
   - LLD Section 22 criterion 16 is verified: the native Windows application starts, remains usable, and completes native integration with SupoClip completely absent.
   - Automatic evaluator execution, automatic editorial scores, automatic clip ranking, YouTube publishing, and YouTube Analytics remain disabled/excluded.
 
 ## 2. Files Changed Since `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`
 
-- `docs/LLD.md`: Reconciled Section 8.1 input-method wording with Sections 1.2/5.2/16.1 (`POST /api/v1/sources/upload`, `POST /api/v1/sources/register`, and accepted Phase B2 `POST /api/v1/sources/youtube`) and updated Section 23 open-items/gates table for Phases A–E Core acceptance and Phase F deferral.
-- `evidence/release-integration-windows.json`: Sanitized Windows live end-to-end verification report captured against `app.operations start`/`stop`.
-- `docs/RELEASE_INTEGRATION_EVIDENCE.md`: This final-acceptance evidence summary and criterion matrix.
+- `docs/LLD.md` (`654e95c`): Reconciled Section 8.1 input-method wording with Sections 1.2/5.2/16.1 (`POST /api/v1/sources/upload`, `POST /api/v1/sources/register`, and accepted Phase B2 `POST /api/v1/sources/youtube`) and updated Section 23 open-items/gates table for Phases A–E Core acceptance and Phase F deferral.
+- `evidence/release-integration-windows.json` (`654e95c`): Sanitized Windows live end-to-end verification report captured against `app.operations start`/`stop` on `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`.
+- `docs/IMPLEMENTATION_ROADMAP.md`: Recorded the explicit Phase F initial-release deferral disposition in Section 5 & Section 10 alongside the existing Section 4 ledger entry (`INTENTIONALLY_DEFERRED_FOR_INITIAL_RELEASE`), preserving historical accepted Phase A–E records and leaving initial-release acceptance unmarked pending reviewer verdict.
+- `docs/RELEASE_INTEGRATION_EVIDENCE.md`: This final-acceptance evidence summary, provenance clarification, and criterion matrix.
 
 ## 3. LLD Section 22 & Roadmap Section 10 Verification Matrix
 
@@ -58,7 +63,12 @@
 
 ## 4. Automated Test & Static Check Results
 
-See latest verification run executed after all documentation/file edits (`node --check`, `compileall`, and `pytest -v tests/`).
+Run after all code, UI, test, and `654e95c` evidence edits (against application code identical to `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`):
+
+- `node --check app/ui/sources.js` -> exit `0`
+- `node --check app/ui/compare.js` -> exit `0`
+- `.venv\Scripts\python.exe -m compileall -q app tests` -> exit `0`
+- `pytest -v tests/` (with `CLIPPINGS_TEST_FFPROBE`, `CLIPPINGS_TEST_FFMPEG`, and `CLIPPINGS_TEST_YT_DLP` configured) -> **`92 passed, 0 failed, 0 skipped`** (`175.56s`, `1` pre-existing Starlette deprecation warning)
 
 ## 5. Host Resource Preflight Note
 

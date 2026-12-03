@@ -194,6 +194,8 @@ Phases must be completed in this order. A phase may be split into small internal
 
 ### Phase F — Optional SupoClip adapter
 
+**Disposition for initial release:** `INTENTIONALLY_DEFERRED_FOR_INITIAL_RELEASE` — no Linux endpoint is configured; SupoClip adapter implementation, remote integration test, and LLD Criterion 17 HTTPS transport verification are deferred beyond the initial release, while native release operation with SupoClip absent (Criterion 16) is required.
+
 **Objective:** Add SupoClip only as an optional externally hosted Linux-backed engine after the native application is stable.
 
 **Scope:**
@@ -309,7 +311,14 @@ The initial release is complete when:
 - Logs, provenance, cancellation and failure diagnostics are usable.
 - The LLD Section 22 initial-release acceptance criteria are satisfied or any explicitly deferred item has a reviewed disposition.
 
-Completion requires a final independent review of the integrated application. The reviewer approved deferring Phase F for this release because the Windows application has no configured Linux SupoClip endpoint. LLD criterion 17 HTTPS transport verification is deferred with the remote integration. Criterion 16 still requires the native application to start, remain usable and complete native integration with SupoClip absent.
+Completion requires a final independent review of the integrated application.
+
+**Recorded Phase F initial-release disposition:**
+
+- No Linux endpoint configured.
+- SupoClip adapter implementation and remote integration test intentionally deferred (`INTENTIONALLY_DEFERRED_FOR_INITIAL_RELEASE`).
+- LLD Criterion 17 HTTPS transport verification deferred with Phase F.
+- Native release operates and completes integration with SupoClip absent (Criterion 16 satisfied).
 
 ## 11. Immediate instruction
 
