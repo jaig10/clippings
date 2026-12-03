@@ -1,7 +1,37 @@
+import pytest
 from sqlalchemy import text
 
+from app.diagnostics import IntakeError
 from app.grouping import add_clip_to_groups
+from app.job_plan import execution_plan
+from app.jobs import JobRequest
 from test_phase_b import create_source, enqueue, phase_b, running, wait_terminal
+
+
+@pytest.mark.parametrize(("mode", "payload", "expected"), [
+    ("single", {"engines": ["clips_kitty"]}, [("clips_kitty", "primary")]),
+    ("compare", {"engines": ["openshorts", "clips_kitty"]},
+     [("openshorts", "compare"), ("clips_kitty", "compare")]),
+    ("fallback", {"engines": ["openshorts", "clips_kitty"], "fallback_order": ["clips_kitty", "openshorts"]},
+     [("clips_kitty", "primary"), ("openshorts", "fallback")]),
+    ("shadow", {"engines": ["clips_kitty", "openshorts"], "primary_engine": "openshorts"},
+     [("openshorts", "primary"), ("clips_kitty", "shadow")]),
+])
+def test_mode_plan_preserves_requested_order_and_roles(mode, payload, expected):
+    assert execution_plan(JobRequest(source_id="local", mode=mode, **payload)) == expected
+
+
+@pytest.mark.parametrize(("mode", "payload"), [
+    ("single", {"engines": ["clips_kitty", "openshorts"]}),
+    ("compare", {"engines": ["clips_kitty", "clips_kitty"]}),
+    ("compare", {"engines": ["unknown"]}),
+    ("fallback", {"engines": ["openshorts"], "fallback_order": ["clips_kitty"]}),
+    ("shadow", {"engines": ["clips_kitty", "openshorts"], "primary_engine": "fixture"}),
+])
+def test_mode_plan_rejects_invalid_configurations(mode, payload):
+    with pytest.raises(IntakeError) as failure:
+        execution_plan(JobRequest(source_id="local", mode=mode, **payload))
+    assert failure.value.code == "INPUT_REJECTED"
 
 
 def test_clip_ranges_and_separate_opaque_blind_review(phase_b):
