@@ -72,7 +72,7 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 | Phase B2 | Asynchronous YouTube ingestion | **ACCEPTED**; commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0` |
 | Phase C | Clips Kitty adapter | **ACCEPTED**; commit `26183b9461cef06ed7090d3249e19531d9831e99` |
 | Phase D | OpenShorts adapter | **ACCEPTED**; commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c` |
-| Phase E | Comparison and evaluation | **CORE ACCEPTED** at `2075220d6716d2e30a1562df7f1c354bba4f7e06`; full phase pending Windows provider qualification and held-out calibration |
+| Phase E | Comparison and evaluation | **CORE ACCEPTED** at `2075220d6716d2e30a1562df7f1c354bba4f7e06`; Windows provider smoke accepted at `6415c4063e4621342e044fcb98dd66373367cce2`; full phase pending human references, corpus freeze and held-out calibration |
 | Phase F | Optional SupoClip adapter | Not authorized |
 
 Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
@@ -87,9 +87,11 @@ The Phase D provenance gate review accepted `68b849467e093485d293cdbe86683aec53a
 
 Phase D was accepted on 2026-12-03 at `da6f279a73c66ee33fb7a947f5f974bd5140d75c`. The reviewer inspected the implementation and submitted Windows evidence for both transcript modes, cancellation, timeout and fail-closed verification. Phase E is authorized, with the separate scoring decision required before automatic scoring implementation. [Phase D evidence](PHASE_D_EVIDENCE.md)
 
-The Phase E reviewer accepted the written evaluator contract at `e36ec045470f8f0940442706dfe17154772359c2`. The native provider and held-out calibration remain pending. [Phase E evaluator decision](PHASE_E_EVALUATOR_DECISION.md)
+The Phase E reviewer accepted the written evaluator contract at `e36ec045470f8f0940442706dfe17154772359c2`. [Phase E evaluator decision](PHASE_E_EVALUATOR_DECISION.md)
 
-The reviewer accepted the Phase E comparison and human-review core on 2026-12-03 at `2075220d6716d2e30a1562df7f1c354bba4f7e06`. The provider smoke test may run on another native Windows host that meets the same memory minimums and uses the same pinned artifact hashes and qualification harness. The current host returned `RESOURCE_UNAVAILABLE` at preflight. [Phase E core evidence](PHASE_E_CORE_EVIDENCE.md)
+The reviewer accepted the Phase E comparison and human-review core on 2026-12-03 at `2075220d6716d2e30a1562df7f1c354bba4f7e06`. The local workstation returned `RESOURCE_UNAVAILABLE` at the initial provider preflight. [Phase E core evidence](PHASE_E_CORE_EVIDENCE.md)
+
+The reviewer accepted the native Windows provider qualification at `6415c4063e4621342e044fcb98dd66373367cce2`. The exact CPU profile passed the synthetic smoke on Windows Server 2022 and measured a post-qualification minimum of 3,932 MiB each for available physical memory and commit headroom before future model loads. Human references, caption verification, corpus freeze and held-out calibration remain separate gates. [Windows provider evidence](PHASE_E_WINDOWS_PROVIDER_EVIDENCE.md)
 
 Do not redo an accepted phase or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
 
@@ -316,8 +318,8 @@ The implementation LLM must:
 
 1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` and the Phase E scope, and inspect the current repository and working tree.
 2. Confirm that HEAD contains the accepted Phase E core revision and verify the latest independent review decision.
-3. Prepare the source-disjoint calibration and held-out corpus and independent blind human references. This preparation is authorized while provider qualification is pending. Freeze the held-out clips, references and rules before any held-out model run. [Calibration preparation and Windows preflight](PHASE_E_CALIBRATION_PREPARATION.md)
-4. Run the pinned native Windows provider harness on a host that meets the recorded preflight minimums. Preserve the runtime, schema, resource usage, cancellation and cleanup evidence. Submit the runtime qualification and held-out calibration evidence for independent review. Obtain approval before implementing automatic scoring.
+3. Complete the independent blind human references and caption verification for the source-disjoint corpus. Submit the corpus and references for independent review before freezing the held-out clips, references and rules. [Calibration preparation and Windows preflight](PHASE_E_CALIBRATION_PREPARATION.md)
+4. Obtain explicit authorization before running held-out model inference, then submit the held-out calibration evidence for independent review. Apply the approved resource threshold before every future model load. Obtain approval before implementing automatic scoring.
 5. Verify the remaining Phase E acceptance criteria and submit the exact commit with the required evidence. Phase F, publishing and analytics remain outside this phase.
 
 ---
