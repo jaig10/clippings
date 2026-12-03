@@ -154,7 +154,7 @@ def test_migrates_existing_phase_b_database_preserving_foreign_keys(tmp_path):
         db.migrate()
         db.migrate()
         with db.read() as session:
-            assert session.execute(text("PRAGMA user_version")).scalar_one() == 4
+            assert session.execute(text("PRAGMA user_version")).scalar_one() == 5
             assert row(session, "SELECT id FROM processing_jobs WHERE id='j1'")["id"] == "j1"
         with db.write.begin() as session:
             session.execute(text("""
@@ -209,7 +209,7 @@ def test_upgrades_existing_v3_database_with_old_youtube_constraint_to_v4(tmp_pat
         db.migrate()
         db.migrate()
         with db.read() as session:
-            assert session.execute(text("PRAGMA user_version")).scalar_one() == 4
+            assert session.execute(text("PRAGMA user_version")).scalar_one() == 5
             assert session.execute(text("PRAGMA foreign_key_check")).fetchall() == []
             assert session.execute(text("PRAGMA integrity_check")).scalar_one() == "ok"
             idx = session.execute(text(

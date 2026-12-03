@@ -19,6 +19,7 @@ from .ingestion_api import api as ingestion_routes
 from .intake import StagedSource, Storage, copy_import, register, stage_source, verify_ffprobe
 from .job_api import api as job_routes
 from .jobs import JobView, list_jobs
+from .reviews import api as review_routes
 from .settings import Settings, load_settings
 from .youtube import verify_yt_dlp
 
@@ -79,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api = FastAPI(title="YouTube Clippings", lifespan=lifespan)
     api.include_router(job_routes)
     api.include_router(ingestion_routes)
+    api.include_router(review_routes)
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"],
                        www_redirect=False)
     api.mount("/assets", StaticFiles(directory=UI), name="assets")
@@ -87,7 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def protect_browser_writes(request: Request, call_next):
         origin = request.headers.get("origin")
         expected = f"{request.url.scheme}://{request.headers.get('host', '')}"
-        if request.method == "POST" and origin is not None and origin != expected:
+        if request.method in {"POST", "PUT"} and origin is not None and origin != expected:
             return JSONResponse({"error": {"code": "ORIGIN_NOT_ALLOWED", "message": "Use the local application page."}}, 403)
         return await call_next(request)
 

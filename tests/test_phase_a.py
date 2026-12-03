@@ -109,7 +109,7 @@ def test_live_media_intake_and_restart(settings, media):
         assert not list((root / "tmp").iterdir())
     with make_client(settings) as restarted:
         assert len(restarted.get("/api/v1/sources").json()) == 2
-        assert restarted.get("/api/v1/health").json()["schema_version"] == 4
+        assert restarted.get("/api/v1/health").json()["schema_version"] == 5
     final = root / "sources" / row["id"]
     assert (final / "original.mp4").read_bytes() == original
     assert json.loads((final / "source.json").read_text())["sha256"] == row["sha256"]
