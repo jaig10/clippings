@@ -64,6 +64,8 @@ class ExecutionView(BaseModel):
     error_code: str | None
     error_message: str | None
     process_exit_code: int | None
+    transcript_source: str | None = None
+    transcript_sha256: str | None = None
 
 
 class JobView(BaseModel):
@@ -132,12 +134,16 @@ def enqueue(connection, request: JobRequest, key, settings, parent_id=None):
     elif engine_key == "clips_kitty":
         from .clips_kitty import verify_clips_kitty_settings
         engine_version = verify_clips_kitty_settings(settings)
+    elif engine_key == "openshorts":
+        from .openshorts import PORT_COMMIT, openshorts_snapshot
+        engine_version = PORT_COMMIT
     else:
         raise IntakeError("UNAVAILABLE", f"Engine {engine_key!r} is unavailable.", 422)
 
     source = row(connection, "SELECT * FROM sources WHERE id=:id", id=request.source_id)
     if source is None:
         raise IntakeError("SOURCE_NOT_FOUND", "Source was not found.", 404)
+    openshorts_config = openshorts_snapshot(settings.engines.openshorts, source) if engine_key == "openshorts" else None
     payload = request.model_dump()
     fingerprint = sha256(json_value(payload).encode()).hexdigest()
     if key is not None:
@@ -176,9 +182,11 @@ def enqueue(connection, request: JobRequest, key, settings, parent_id=None):
             "fixture_realtime": settings.runtime.fixture_realtime,
             "fixture_timeout_seconds": settings.runtime.fixture_timeout_seconds,
         })
-    else:
+    elif engine_key == "clips_kitty":
         from .clips_kitty import build_clips_kitty_snapshot
         snapshot.update(build_clips_kitty_snapshot(settings, engine_version))
+    else:
+        snapshot.update(openshorts_config)
     connection.execute(text("""
         INSERT INTO engine_executions
             (id,job_id,engine_key,role,attempt_number,sequence_number,status,engine_version,adapter_version,

@@ -108,8 +108,29 @@ class ClipsKittySettings(Section):
         return self
 
 
+class OpenShortsSettings(Section):
+    enabled: bool = False
+    checkout: Path | None = None
+    git_path: Path | None = None
+    python_path: Path | None = None
+    patch_path: Path | None = None
+    llama_server_path: Path | None = None
+    llama_model_path: Path | None = None
+    yolo_model_path: Path | None = None
+    whisper_model_dir: Path | None = None
+    external_transcripts: dict[str, Path] = Field(default_factory=dict)
+    timeout_seconds: int = Field(default=420, ge=1, le=420)
+
+    @model_validator(mode="after")
+    def validate_transcript_keys(self):
+        if any(not re.fullmatch(r"[0-9a-f]{64}", digest) for digest in self.external_transcripts):
+            raise ValueError("OpenShorts transcript keys must be lowercase source SHA-256 hashes.")
+        return self
+
+
 class EnginesSettings(Section):
     clips_kitty: ClipsKittySettings = Field(default_factory=ClipsKittySettings)
+    openshorts: OpenShortsSettings = Field(default_factory=OpenShortsSettings)
 
 
 class Settings(Section):

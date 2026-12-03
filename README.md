@@ -66,3 +66,11 @@ The fixture copies at most 12 seconds of supported source streams using FFmpeg. 
 | [docs/phase-1b-openshorts-windows-port.md](docs/phase-1b-openshorts-windows-port.md) | OpenShorts native Windows CPU CLI proof of concept |
 | [docs/phase-1c-supoclip-linux-feasibility.md](docs/phase-1c-supoclip-linux-feasibility.md) | SupoClip Linux Docker Compose feasibility test |
 | [docs/environment-inventory.md](docs/environment-inventory.md) | Read-only Windows workstation snapshot for LLD planning |
+
+## Run OpenShorts on native Windows
+
+Use a separately provisioned, clean checkout of the exact Phase 1B engine commit and a dedicated Python environment. The application verifies the commit, its parent and tree, the patch bytes, and the qualified model weights before each run. Provisioning requires the exact reviewed engine commit from the managed checkout. Applying the patch and making a new commit can reproduce the tree while producing a different commit ID. [OpenShorts provenance](docs/PHASE_D_PROVENANCE.md)
+
+In your local settings file, enable `engines.openshorts` and set the absolute local paths shown in the [example settings](config/settings.example.yaml). Use the qualified Qwen GGUF, YOLO weights and local llama.cpp server. Map a source's exact SHA-256 to an external transcript JSON in `external_transcripts`, or configure the qualified faster-whisper model directory for sources with no supplied transcript. A configured external transcript that fails validation causes the job to fail. The adapter passes a verified private FFmpeg and FFprobe search path to the pinned launcher.
+
+Register or upload the local MP4, then use the existing job API with `{"source_id":"<id>","mode":"single","engines":["openshorts"]}`. Use the existing job status, cancel, retry and clips endpoints. The default CLI deadline is 420 seconds. Logs, original outputs, transcript provenance and sidecars remain in each execution workspace. Published clips pass the common FFprobe and full-decode checks.

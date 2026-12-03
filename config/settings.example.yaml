@@ -47,3 +47,15 @@ engines:
     min_score: 0
     captions: false
     force: true
+  openshorts:
+    enabled: false
+    checkout: null
+    git_path: null
+    python_path: null
+    patch_path: null
+    llama_server_path: null
+    llama_model_path: null
+    yolo_model_path: null
+    whisper_model_dir: null
+    external_transcripts: {}  # Map verified source SHA-256 to an absolute transcript JSON path.
+    timeout_seconds: 420

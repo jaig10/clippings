@@ -192,6 +192,12 @@ class Queue:
             session.execute(text("UPDATE engine_executions SET process_exit_code=:code WHERE id=:id"),
                             {"code": code, "id": claim.execution["id"]})
 
+    def transcript(self, claim, source, digest):
+        with self.fenced(claim.job["id"], reject_cancel=True) as session:
+            session.execute(text("""
+                UPDATE engine_executions SET transcript_source=:source,transcript_sha256=:digest WHERE id=:id
+            """), dict(source=source, digest=digest, id=claim.execution["id"]))
+
     def record_clip(self, claim, values):
         with self.fenced(claim.job["id"], reject_cancel=True) as session:
             execution = row(session, "SELECT status FROM engine_executions WHERE id=:id", id=claim.execution["id"])

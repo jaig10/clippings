@@ -33,6 +33,7 @@ from .intake import (
     stage_source,
     verify_ffprobe,
 )
+from .openshorts import produce_openshorts
 from .processes import CleanupUnconfirmed, ProcessCancelled, ProcessTimedOut, RunnerLockBusy, prior_process_alive, runner_lock, run_owned
 from .queue import CancellationRequested, LeaseUnavailable, Queue, StaleLease
 from .settings import load_settings
@@ -120,6 +121,9 @@ class Runner:
             elif engine_key == "clips_kitty":
                 if not self.storage.settings.engines.clips_kitty.enabled:
                     raise IntakeError("UNAVAILABLE", "Clips Kitty is disabled on this Runner.", 422)
+            elif engine_key == "openshorts":
+                if not self.storage.settings.engines.openshorts.enabled:
+                    raise IntakeError("UNAVAILABLE", "OpenShorts is disabled on this Runner.", 422)
             else:
                 raise IntakeError("UNAVAILABLE", f"Engine {engine_key!r} is unsupported on this Runner.", 422)
 
@@ -137,14 +141,24 @@ class Runner:
                 self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True)
                 code, artifact = produce_fixture(claim.source, raw, self.storage, snapshot, run, token)
                 artifacts = [artifact] if artifact.path.is_file() else []
-            else:
+            elif engine_key == "clips_kitty":
                 self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True)
                 code, artifacts = produce_clips_kitty(
                     claim.source, raw, logs, self.storage, snapshot, token,
                     self.settings.cancellation_grace_seconds, lambda: self.guard(claim),
                 )
+            else:
+                code, artifacts = produce_openshorts(
+                    claim.source, raw, logs, scratch, self.storage, snapshot, token,
+                    self.settings.cancellation_grace_seconds, lambda: self.guard(claim),
+                    lambda: self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True),
+                    lambda source, digest: self.queue.transcript(claim, source, digest),
+                )
 
             self.queue.exit_code(claim, code)
+            engine_timeout = engine_key == "openshorts" and code == 124
+            if engine_timeout and not artifacts:
+                raise IntakeError("ENGINE_TIMEOUT", "OpenShorts exceeded its qualified wall deadline.", 422)
             self.queue.transition(claim, execution_status="COLLECTING", reject_cancel=True)
             if not artifacts:
                 failure = "ENGINE_CRASH" if code else "ZERO_OUTPUT"
@@ -170,6 +184,9 @@ class Runner:
             if first_error is not None:
                 outcome = "PARTIAL_SUCCESS"
                 error = (first_error.code, str(first_error))
+            elif engine_timeout:
+                outcome = "PARTIAL_SUCCESS"
+                error = ("ENGINE_TIMEOUT", "OpenShorts reached its deadline after producing a valid clip.")
             elif code:
                 outcome = "PARTIAL_SUCCESS"
                 error = ("ENGINE_CRASH", f"{engine_key} produced a valid clip but exited unsuccessfully.")
