@@ -1,0 +1,58 @@
+{
+  "browser": {
+    "job": {
+      "mode": "compare",
+      "status": "PARTIAL_SUCCESS"
+    },
+    "attempts": [
+      {
+        "engine_key": "fixture",
+        "role": "compare",
+        "status": "SUCCEEDED",
+        "duration_seconds": 1.25
+      },
+      {
+        "engine_key": "openshorts",
+        "role": "compare",
+        "status": "UNAVAILABLE",
+        "duration_seconds": 0.0
+      }
+    ],
+    "clip": {
+      "sha256": "7bd3b9aff12361f2189718842b6ccde0522138deedf0d4c0121859252017f3ad",
+      "size_bytes": 2255,
+      "duration_seconds": 2.0,
+      "width": 96,
+      "height": 160,
+      "video_codec": "h264",
+      "validation_status": "VALID_WITH_WARNINGS"
+    },
+    "blind_media_ready_state": 4,
+    "blind_media_error": null,
+    "blind_used_only_opaque_media_route": true,
+    "blind_evaluation": {
+      "story": 8,
+      "weighted_score": null
+    },
+    "revealed": true,
+    "database_integrity": "ok",
+    "fixture_processes_stopped": true
+  },
+  "evaluator_preflight": {
+    "required": {
+      "physical_mib": 2816,
+      "commit_headroom_mib": 3584
+    },
+    "provider_launched": false,
+    "verified_assets": {
+      "server": "feea01ec6157fd042eef899ff2ae789fb1a1a0f9dab225145cddabf1b2e7ebba",
+      "model": "0cf76814555b8665149075b74ab6b5c1d428ea1d3d01c1918c12012e8d7c9f58",
+      "projector": "db9a3a1648cab1ebc3af4a2b0c8145dd8faebf6f7dd7b16e7dc1842229f14ac4"
+    },
+    "available": {
+      "physical_mib": 96,
+      "commit_headroom_mib": 3725
+    },
+    "status": "RESOURCE_UNAVAILABLE"
+  }
+}

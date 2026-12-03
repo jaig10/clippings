@@ -8,6 +8,7 @@ from sqlalchemy import text
 from typing import Literal
 
 from .diagnostics import IntakeError
+from .job_plan import execution_plan
 
 JOB_TRANSITIONS = {
     "QUEUED": {"PREPARING", "CANCELLING"},
@@ -18,7 +19,7 @@ JOB_TRANSITIONS = {
 EXECUTION_TRANSITIONS = {
     "PENDING": {"PREPARING", "CANCELLING", "SKIPPED", "INTERRUPTED"},
     "PREPARING": {"RUNNING", "FAILED", "CANCELLING", "INTERRUPTED", "UNAVAILABLE"},
-    "RUNNING": {"COLLECTING", "FAILED", "TIMED_OUT", "CANCELLING", "INTERRUPTED"},
+    "RUNNING": {"COLLECTING", "FAILED", "TIMED_OUT", "CANCELLING", "INTERRUPTED", "UNAVAILABLE"},
     "COLLECTING": {"VALIDATING", "FAILED", "CANCELLING", "INTERRUPTED"},
     "VALIDATING": {"SUCCEEDED", "PARTIAL_SUCCESS", "FAILED", "TIMED_OUT", "CANCELLING", "INTERRUPTED"},
     "CANCELLING": {"CANCELLED", "CANCEL_UNCONFIRMED", "INTERRUPTED"},
@@ -64,6 +65,9 @@ class ExecutionView(BaseModel):
     error_code: str | None
     error_message: str | None
     process_exit_code: int | None
+    duration_seconds: float | None = None
+    engine_version: str | None = None
+    adapter_version: str | None = None
     transcript_source: str | None = None
     transcript_sha256: str | None = None
 
@@ -121,30 +125,29 @@ def list_jobs(db, source_id=None):
         return [job_view(session, job) for job in jobs]
 
 
-def enqueue(connection, request: JobRequest, key, settings, parent_id=None):
-    if request.mode != "single":
-        raise IntakeError("INPUT_REJECTED", "Only single-job execution is available before Phase E.", 422)
-    if len(request.engines) != 1 or request.primary_engine is not None or request.fallback_order:
-        raise IntakeError("INPUT_REJECTED", "A single job requires exactly one engine.", 422)
-    engine_key = request.engines[0]
-    if engine_key == "fixture":
+def engine_snapshot(engine, settings, source):
+    if engine == "fixture":
         if not settings.runtime.fixture_enabled:
-            raise IntakeError("UNAVAILABLE", "The controlled fixture is not enabled or the engine is unavailable.", 422)
-        engine_version = "controlled-fixture-1"
-    elif engine_key == "clips_kitty":
-        from .clips_kitty import verify_clips_kitty_settings
-        engine_version = verify_clips_kitty_settings(settings)
-    elif engine_key == "openshorts":
-        from .openshorts import PORT_COMMIT, openshorts_snapshot
-        engine_version = PORT_COMMIT
-    else:
-        raise IntakeError("UNAVAILABLE", f"Engine {engine_key!r} is unavailable.", 422)
+            raise IntakeError("UNAVAILABLE", "The controlled fixture is not enabled.", 422)
+        return "controlled-fixture-1", {
+            "fixture_realtime": settings.runtime.fixture_realtime,
+            "fixture_timeout_seconds": settings.runtime.fixture_timeout_seconds,
+        }
+    if engine == "clips_kitty":
+        from .clips_kitty import build_clips_kitty_snapshot, verify_clips_kitty_settings
+        version = verify_clips_kitty_settings(settings)
+        return version, build_clips_kitty_snapshot(settings, version)
+    from .openshorts import PORT_COMMIT, openshorts_snapshot
+    return PORT_COMMIT, openshorts_snapshot(settings.engines.openshorts, source)
 
+
+def enqueue(connection, request: JobRequest, key, settings, parent_id=None):
+    plan = execution_plan(request)
     source = row(connection, "SELECT * FROM sources WHERE id=:id", id=request.source_id)
     if source is None:
         raise IntakeError("SOURCE_NOT_FOUND", "Source was not found.", 404)
-    openshorts_config = openshorts_snapshot(settings.engines.openshorts, source) if engine_key == "openshorts" else None
     payload = request.model_dump()
+    payload["engines"] = [engine for engine, _ in plan]
     fingerprint = sha256(json_value(payload).encode()).hexdigest()
     if key is not None:
         existing = row(connection, "SELECT * FROM processing_jobs WHERE idempotency_key=:key", key=key)
@@ -163,9 +166,9 @@ def enqueue(connection, request: JobRequest, key, settings, parent_id=None):
         INSERT INTO processing_jobs
             (id,source_id,parent_job_id,mode,status,category_snapshot,requested_engines_json,primary_engine,
              fallback_order_json,created_at,idempotency_key,request_fingerprint,request_snapshot_json)
-        VALUES (:id,:source,:parent,'single','QUEUED',:category,:engines,:primary,:fallback,:created,:key,:fingerprint,:snapshot)
-    """), dict(id=job_id, source=source["id"], parent=parent_id, category=source["category"],
-               engines=json_value(request.engines), primary=request.primary_engine,
+        VALUES (:id,:source,:parent,:mode,'QUEUED',:category,:engines,:primary,:fallback,:created,:key,:fingerprint,:snapshot)
+    """), dict(id=job_id, source=source["id"], parent=parent_id, mode=request.mode, category=source["category"],
+               engines=json_value(payload["engines"]), primary=request.primary_engine,
                fallback=json_value(request.fallback_order), created=utc_stamp(), key=key,
                fingerprint=fingerprint, snapshot=json_value({**payload, "category": source["category"],
                     "source_sha256": source["sha256"]})))
@@ -177,23 +180,20 @@ def enqueue(connection, request: JobRequest, key, settings, parent_id=None):
         "decode_timeout_seconds": settings.media.decode_timeout_seconds,
         "decode_threads": settings.media.decode_threads,
     }
-    if engine_key == "fixture":
-        snapshot.update({
-            "fixture_realtime": settings.runtime.fixture_realtime,
-            "fixture_timeout_seconds": settings.runtime.fixture_timeout_seconds,
-        })
-    elif engine_key == "clips_kitty":
-        from .clips_kitty import build_clips_kitty_snapshot
-        snapshot.update(build_clips_kitty_snapshot(settings, engine_version))
-    else:
-        snapshot.update(openshorts_config)
-    connection.execute(text("""
-        INSERT INTO engine_executions
-            (id,job_id,engine_key,role,attempt_number,sequence_number,status,engine_version,adapter_version,
-             immutable_config_snapshot_json)
-        VALUES (:id,:job,:engine_key,'primary',1,1,'PENDING',:engine_version,'1',:snapshot)
-    """), dict(id=str(uuid4()), job=job_id, engine_key=engine_key, engine_version=engine_version,
-               snapshot=json_value(snapshot)))
+    for sequence, (engine, role) in enumerate(plan, 1):
+        try:
+            version, profile = engine_snapshot(engine, settings, source)
+        except IntakeError as exc:
+            if request.mode == "single" or exc.code not in {"UNAVAILABLE", "INPUT_REJECTED"}:
+                raise
+            version, profile = None, {"engine_unavailable": str(exc)}
+        connection.execute(text("""
+            INSERT INTO engine_executions
+                (id,job_id,engine_key,role,attempt_number,sequence_number,status,engine_version,adapter_version,
+                 immutable_config_snapshot_json)
+            VALUES (:id,:job,:engine,:role,1,:sequence,'PENDING',:version,'1',:snapshot)
+        """), dict(id=str(uuid4()), job=job_id, engine=engine, role=role, sequence=sequence, version=version,
+                   snapshot=json_value({**snapshot, **profile})))
     return job_view(connection, get_job(connection, job_id))
 
 
@@ -210,9 +210,16 @@ def retry_job(connection, job_id, retry_all, key, settings):
     parent = get_job(connection, job_id)
     if parent["status"] in JOB_TRANSITIONS:
         raise IntakeError("ACTIVE_JOB_EXISTS", "Retry requires a terminal parent job.", 409, job_id=job_id)
-    executions = rows(connection, "SELECT * FROM engine_executions WHERE job_id=:id", id=job_id)
+    executions = rows(connection, "SELECT * FROM engine_executions WHERE job_id=:id ORDER BY sequence_number", id=job_id)
     selected = [item["engine_key"] for item in executions if retry_all or item["status"] in RETRYABLE]
     if not selected:
         raise IntakeError("NOTHING_TO_RETRY", "No eligible failed execution; use all=true to rerun it.", 409)
-    return enqueue(connection, JobRequest(source_id=parent["source_id"], mode="single", engines=selected),
-                   key, settings, parent_id=job_id)
+    mode = parent["mode"]
+    primary = parent["primary_engine"] if mode == "shadow" else None
+    if mode == "shadow" and (len(selected) < 2 or primary not in selected):
+        mode = "single" if len(selected) == 1 else "compare"
+        primary = None
+    return enqueue(connection, JobRequest(
+        source_id=parent["source_id"], mode=mode, engines=selected, primary_engine=primary,
+        fallback_order=selected if mode == "fallback" else [],
+    ), key, settings, parent_id=job_id)

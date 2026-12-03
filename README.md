@@ -74,3 +74,9 @@ Use a separately provisioned, clean checkout of the exact Phase 1B engine commit
 In your local settings file, enable `engines.openshorts` and set the absolute local paths shown in the [example settings](config/settings.example.yaml). Use the qualified Qwen GGUF, YOLO weights and local llama.cpp server. Map a source's exact SHA-256 to an external transcript JSON in `external_transcripts`, or configure the qualified faster-whisper model directory for sources with no supplied transcript. A configured external transcript that fails validation causes the job to fail. The adapter passes a verified private FFmpeg and FFprobe search path to the pinned launcher.
 
 Register or upload the local MP4, then use the existing job API with `{"source_id":"<id>","mode":"single","engines":["openshorts"]}`. Use the existing job status, cancel, retry and clips endpoints. The default CLI deadline is 420 seconds. Logs, original outputs, transcript provenance and sidecars remain in each execution workspace. Published clips pass the common FFprobe and full-decode checks.
+
+## Compare and review clips
+
+In **Jobs**, choose a source, mode and engines. Select Fallback engines in priority order, or choose a primary for Shadow. In **Clips**, select the source and optionally a job. Each readable result remains available independently, including results from a partially successful comparison.
+
+Choose **Evaluate** to save normal editorial ratings. To run a blind review, select clips and choose **Blind review selected**. The review uses opaque playback links until you choose **Reveal engines**. Blind ratings are saved separately from normal ratings. [Phase E core evidence](docs/PHASE_E_CORE_EVIDENCE.md)

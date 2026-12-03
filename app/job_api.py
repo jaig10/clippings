@@ -35,6 +35,15 @@ class ClipView(BaseModel):
     created_at: str
 
 
+@api.get("/engines")
+def engines(request: Request):
+    settings = request.app.state.storage.settings
+    return [
+        {"key": key, "enabled": config.enabled}
+        for key, config in (("clips_kitty", settings.engines.clips_kitty), ("openshorts", settings.engines.openshorts))
+    ] + ([{"key": "fixture", "enabled": True}] if settings.runtime.fixture_enabled else [])
+
+
 @api.post("/jobs", status_code=202, response_model=JobView)
 def submit(request: Request, job: JobRequest, key: Key = None):
     with request.app.state.db.write.begin() as session:
@@ -70,6 +79,14 @@ def job_clips(request: Request, job_id: str):
     with request.app.state.db.read() as session:
         get_job(session, job_id)
         return rows(session, "SELECT * FROM clips WHERE job_id=:id ORDER BY created_at,id", id=job_id)
+
+
+@api.get("/sources/{source_id}/clips", response_model=list[ClipView])
+def source_clips(request: Request, source_id: str):
+    with request.app.state.db.read() as session:
+        if row(session, "SELECT id FROM sources WHERE id=:id", id=source_id) is None:
+            raise IntakeError("SOURCE_NOT_FOUND", "Source was not found.", 404)
+        return rows(session, "SELECT * FROM clips WHERE source_id=:id ORDER BY created_at,id", id=source_id)
 
 
 @api.get("/clips/{clip_id}", response_model=ClipView)

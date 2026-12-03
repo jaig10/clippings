@@ -6,6 +6,7 @@
   <title>YouTube Clippings</title>
   <link rel="stylesheet" href="/assets/style.css">
   <script src="/assets/sources.js" defer></script>
+  <script src="/assets/compare.js" defer></script>
 </head>
 <body>
   <header>
@@ -50,11 +51,48 @@
     </section>
     <section id="jobs" hidden>
       <h1>Jobs</h1>
+      <form id="queue-job">
+        <label for="job-source">Source</label>
+        <select id="job-source" required></select>
+        <label for="job-mode">Mode</label>
+        <select id="job-mode">
+          <option value="single">Single</option>
+          <option value="compare">Compare</option>
+          <option value="fallback">Fallback</option>
+          <option value="shadow">Shadow</option>
+        </select>
+        <fieldset>
+          <legend>Engines</legend>
+          <div id="job-engines"></div>
+        </fieldset>
+        <label id="job-primary-label" hidden for="job-primary">Primary engine</label>
+        <select id="job-primary" hidden></select>
+        <p id="job-order" hidden></p>
+        <button>Queue job</button>
+      </form>
+      <p id="job-action-status" role="status"></p>
       <p id="jobs-status" role="status">Loading jobs…</p>
       <ul id="jobs-list"></ul>
     </section>
-    <section id="clips" hidden><h1>Clips</h1><p>Fixture clip metadata is available from the job API. Browser playback arrives in a later phase.</p></section>
-    <section id="evaluation" hidden><h1>Comparison and evaluation</h1><p>Comparison and review arrive in a later phase.</p></section>
+    <section id="clips" hidden>
+      <h1>Compare clips</h1>
+      <label for="clip-source">Source</label>
+      <select id="clip-source"></select>
+      <label for="clip-job">Job</label>
+      <select id="clip-job"><option value="">All jobs</option></select>
+      <div class="actions">
+        <button type="button" id="refresh-clips">Refresh results</button>
+        <button type="button" id="start-blind" disabled>Blind review selected</button>
+      </div>
+      <p id="clip-status" role="status"></p>
+      <div id="comparison-groups"></div>
+      <div id="clip-cards" class="clip-grid"></div>
+    </section>
+    <section id="evaluation" hidden>
+      <h1>Evaluation</h1>
+      <p id="evaluation-status" role="status">Choose a clip or start a blind review from Clips.</p>
+      <div id="evaluation-content"></div>
+    </section>
   </main>
 </body>
 </html>

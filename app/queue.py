@@ -126,7 +126,7 @@ class Queue:
                 )
                 return "ingestion", dict(get_ingestion(session, ingestion["id"]))
 
-            execution = row(session, "SELECT * FROM engine_executions WHERE job_id=:id", id=job["id"])
+            execution = self.pending_execution(session, job["id"])
             if execution is None:
                 raise RuntimeError("Queued job has no execution plan.")
             source = row(session, "SELECT * FROM sources WHERE id=:id", id=job["source_id"])
@@ -153,6 +153,72 @@ class Queue:
             "job_id": claim.job["id"], "execution_id": claim.execution["id"],
             "job_status": job_status, "execution_status": execution_status, "lease_epoch": self.epoch,
         }})
+
+    @staticmethod
+    def pending_execution(session, job_id):
+        return row(session, """
+            SELECT * FROM engine_executions WHERE job_id=:id AND status='PENDING' ORDER BY sequence_number LIMIT 1
+        """, id=job_id)
+
+    def start_attempt(self, claim):
+        with self.fenced(claim.job["id"], reject_cancel=True) as session:
+            job = get_job(session, claim.job["id"])
+            self._transition_claim(session, claim, "RUNNING" if job["status"] == "PREPARING" else None,
+                                   "RUNNING", None, None)
+
+    def finish_attempt(self, claim, status, error, elapsed):
+        job_id = claim.job["id"]
+        with self.fenced(job_id, reject_cancel=True) as session:
+            self._transition_claim(session, claim, None, status, error, elapsed)
+            job = get_job(session, job_id)
+            execution = row(session, "SELECT * FROM engine_executions WHERE id=:id", id=claim.execution["id"])
+            self._record_primary(session, job, execution)
+            next_attempt = self.pending_execution(session, job_id)
+            # A completed engine that delivered usable clips wins fallback even if another candidate was invalid.
+            winning_fallback = job["mode"] == "fallback" and (
+                status == "SUCCEEDED" or (status == "PARTIAL_SUCCESS" and execution["process_exit_code"] == 0)
+            )
+            if next_attempt is not None and not winning_fallback:
+                self._transition(session, "engine_executions", next_attempt, "PREPARING", EXECUTION_TRANSITIONS,
+                                 dict(runner_owner_uuid=self.owner_id, runner_lease_epoch=self.epoch,
+                                      started_at=utc_stamp()))
+                return Claim(dict(job), dict(next_attempt), claim.source)
+
+            if winning_fallback:
+                self._finish_pending(session, job_id, "SKIPPED")
+                overall = status
+            else:
+                attempts = rows(session, "SELECT status FROM engine_executions WHERE job_id=:id", id=job_id)
+                valid = row(session, "SELECT id FROM clips WHERE job_id=:id LIMIT 1", id=job_id) is not None
+                overall = "FAILED"
+                if valid:
+                    overall = "SUCCEEDED" if all(item["status"] == "SUCCEEDED" for item in attempts) else "PARTIAL_SUCCESS"
+            if overall == "PARTIAL_SUCCESS" and error is None:
+                error = ("ENGINE_PARTIAL", "One or more engine executions did not complete successfully.")
+            self._transition_claim(session, claim, overall, None, error if overall != "SUCCEEDED" else None, elapsed)
+        return None
+
+    def terminate_job(self, claim, status, error, elapsed):
+        with self.fenced(claim.job["id"]) as session:
+            if status != "INTERRUPTED":
+                self._transition_claim(session, claim, "CANCELLING", "CANCELLING", None, None)
+            self._transition_claim(session, claim, status, status, error, elapsed)
+            self._finish_pending(session, claim.job["id"], "INTERRUPTED" if status == "INTERRUPTED" else "SKIPPED")
+            job = get_job(session, claim.job["id"])
+            execution = row(session, "SELECT * FROM engine_executions WHERE id=:id", id=claim.execution["id"])
+            self._record_primary(session, job, execution)
+
+    def _finish_pending(self, session, job_id, status):
+        for execution in rows(session, "SELECT * FROM engine_executions WHERE job_id=:id AND status='PENDING'", id=job_id):
+            self._transition(session, "engine_executions", execution, status, EXECUTION_TRANSITIONS,
+                             dict(finished_at=utc_stamp()))
+
+    @staticmethod
+    def _record_primary(session, job, execution):
+        if job["mode"] == "shadow" and execution["role"] == "primary":
+            session.execute(text("""
+                UPDATE processing_jobs SET primary_status=:status,primary_finished_at=:stamp WHERE id=:id
+            """), dict(id=job["id"], status=execution["status"], stamp=execution["finished_at"]))
 
     def _transition_claim(self, session, claim, job_status, execution_status, error, elapsed):
         if job_status is not None:
@@ -234,10 +300,6 @@ class Queue:
         session.execute(text(f"INSERT INTO clips ({names}) VALUES ({bindings})"), values)
         add_clip_to_groups(session, values)
 
-    def has_clips(self, job_id):
-        with self.db.read() as session:
-            return row(session, "SELECT id FROM clips WHERE job_id=:id LIMIT 1", id=job_id) is not None
-
     def interrupted(self):
         with self.db.read() as session:
             return rows(session, "SELECT * FROM processing_jobs WHERE status IN ('PREPARING','RUNNING','CANCELLING')")
@@ -252,6 +314,8 @@ class Queue:
                 self._transition(session, "engine_executions", execution, "INTERRUPTED", EXECUTION_TRANSITIONS,
                                  dict(finished_at=utc_stamp(), failure_class=error[0],
                                       error_code=error[0], error_message=error[1]))
+                updated = row(session, "SELECT * FROM engine_executions WHERE id=:id", id=execution["id"])
+                self._record_primary(session, job, updated)
             self._transition(session, "processing_jobs", job, "INTERRUPTED", JOB_TRANSITIONS,
                              dict(finished_at=utc_stamp(), error_code=error[0], error_message=error[1]))
 

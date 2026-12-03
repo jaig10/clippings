@@ -1,11 +1,17 @@
 import pytest
+import shutil
+from threading import Event
 from sqlalchemy import text
 
+import app.jobs as job_module
+import app.runner as runner_module
+from app.clips import Artifact
 from app.diagnostics import IntakeError
 from app.grouping import add_clip_to_groups
 from app.job_plan import execution_plan
 from app.jobs import JobRequest
-from test_phase_b import create_source, enqueue, phase_b, running, wait_terminal
+from app.processes import ProcessCancelled
+from test_phase_b import create_source, enqueue, phase_b, poll, running, wait_terminal
 
 
 @pytest.mark.parametrize(("mode", "payload", "expected"), [
@@ -32,6 +38,80 @@ def test_mode_plan_rejects_invalid_configurations(mode, payload):
     with pytest.raises(IntakeError) as failure:
         execution_plan(JobRequest(source_id="local", mode=mode, **payload))
     assert failure.value.code == "INPUT_REJECTED"
+
+
+def test_comparison_and_fallback_retain_independent_attempts(phase_b):
+    client, settings, _ = phase_b
+    source = create_source(phase_b)
+    with running(settings):
+        for mode, engines, expected in (
+            ("compare", ["openshorts", "fixture"], ("PARTIAL_SUCCESS", ["UNAVAILABLE", "SUCCEEDED"])),
+            ("fallback", ["openshorts", "fixture"], ("SUCCEEDED", ["UNAVAILABLE", "SUCCEEDED"])),
+            ("fallback", ["fixture", "openshorts"], ("SUCCEEDED", ["SUCCEEDED", "SKIPPED"])),
+        ):
+            request = dict(source_id=source, mode=mode, engines=engines,
+                           fallback_order=engines if mode == "fallback" else [])
+            response = client.post("/api/v1/jobs", json=request)
+            assert response.status_code == 202, response.text
+            job_id = response.json()["id"]
+            job = wait_terminal(client, job_id)
+            assert (job["status"], [item["status"] for item in job["executions"]]) == expected
+            assert [item["engine_key"] for item in job["executions"]] == engines
+            assert [item["engine_key"] for item in client.get(f"/api/v1/jobs/{job_id}/clips").json()] == ["fixture"]
+            if mode == "compare":
+                retry = client.post(f"/api/v1/jobs/{job_id}/retry").json()
+                assert retry["parent_job_id"] == job_id
+                assert [item["engine_key"] for item in retry["executions"]] == ["openshorts"]
+                assert wait_terminal(client, retry["id"])["status"] == "FAILED"
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_shadow_primary_published_while_alternative_is_running(phase_b, monkeypatch, cancel):
+    client, settings, _ = phase_b
+    source = create_source(phase_b)
+    settings.engines.clips_kitty.enabled = True
+    original_snapshot = job_module.engine_snapshot
+    monkeypatch.setattr(job_module, "engine_snapshot", lambda engine, config, source: (
+        ("comparison-fixture", {}) if engine == "clips_kitty" else original_snapshot(engine, config, source)
+    ))
+    entered, release = Event(), Event()
+
+    def alternative(source, raw, logs, storage, snapshot, token, grace, assert_owner):
+        entered.set()
+        try:
+            while not release.wait(0.05):
+                if token.is_set():
+                    raise ProcessCancelled
+            assert_owner()
+            clip = raw / "alternative.mp4"
+            shutil.copyfile(storage.root / source["stored_path"], clip)
+            return 0, [Artifact(clip)]
+        finally:
+            release.set()
+
+    monkeypatch.setattr(runner_module, "produce_clips_kitty", alternative)
+    response = client.post("/api/v1/jobs", json={
+        "source_id": source, "mode": "shadow", "engines": ["clips_kitty", "fixture"], "primary_engine": "fixture",
+    })
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+    with running(settings):
+        try:
+            assert entered.wait(15)
+            early = client.get(f"/api/v1/jobs/{job_id}").json()
+            assert early["status"] == "RUNNING" and early["primary_status"] == "SUCCEEDED" and early["primary_finished_at"]
+            assert [item["role"] for item in early["executions"]] == ["primary", "shadow"]
+            assert [item["engine_key"] for item in client.get(f"/api/v1/jobs/{job_id}/clips").json()] == ["fixture"]
+            if cancel:
+                assert client.post(f"/api/v1/jobs/{job_id}/cancel").status_code == 202
+                assert release.wait(8)
+            else:
+                release.set()
+            assert wait_terminal(client, job_id)["status"] == ("CANCELLED" if cancel else "SUCCEEDED")
+        finally:
+            release.set()
+    clips = client.get(f"/api/v1/jobs/{job_id}/clips").json()
+    assert {item["engine_key"] for item in clips} == ({"fixture"} if cancel else {"fixture", "clips_kitty"})
 
 
 def test_clip_ranges_and_separate_opaque_blind_review(phase_b):

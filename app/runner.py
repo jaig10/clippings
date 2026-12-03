@@ -107,6 +107,10 @@ class Runner:
         return raw, scratch, logs
 
     def execute(self, claim):
+        while claim is not None:
+            claim = self.execute_attempt(claim)
+
+    def execute_attempt(self, claim):
         started = time.monotonic()
         token, finished = Event(), Event()
         watcher = Thread(target=self.watch, args=(claim, token, finished), name="cancel-watcher")
@@ -128,6 +132,8 @@ class Runner:
                 raise IntakeError("UNAVAILABLE", f"Engine {engine_key!r} is unsupported on this Runner.", 422)
 
             snapshot = json.loads(claim.execution["immutable_config_snapshot_json"])
+            if "engine_unavailable" in snapshot:
+                raise IntakeError("UNAVAILABLE", snapshot["engine_unavailable"], 422)
             raw, scratch, logs = self.evidence_paths(claim)
             stage_counts = Counter()
 
@@ -138,11 +144,11 @@ class Runner:
                                  self.settings.cancellation_grace_seconds, lambda: self.guard(claim))
 
             if engine_key == "fixture":
-                self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True)
+                self.queue.start_attempt(claim)
                 code, artifact = produce_fixture(claim.source, raw, self.storage, snapshot, run, token)
                 artifacts = [artifact] if artifact.path.is_file() else []
             elif engine_key == "clips_kitty":
-                self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True)
+                self.queue.start_attempt(claim)
                 code, artifacts = produce_clips_kitty(
                     claim.source, raw, logs, self.storage, snapshot, token,
                     self.settings.cancellation_grace_seconds, lambda: self.guard(claim),
@@ -151,7 +157,7 @@ class Runner:
                 code, artifacts = produce_openshorts(
                     claim.source, raw, logs, scratch, self.storage, snapshot, token,
                     self.settings.cancellation_grace_seconds, lambda: self.guard(claim),
-                    lambda: self.queue.transition(claim, "RUNNING", "RUNNING", reject_cancel=True),
+                    lambda: self.queue.start_attempt(claim),
                     lambda source, digest: self.queue.transcript(claim, source, digest),
                 )
 
@@ -193,49 +199,41 @@ class Runner:
             else:
                 outcome = "SUCCEEDED"
                 error = None
-            self.queue.transition(claim, outcome, outcome, error=error,
-                                  elapsed=time.monotonic() - started, reject_cancel=True)
+            return self.queue.finish_attempt(claim, outcome, error, time.monotonic() - started)
         except (CancellationRequested, ProcessCancelled, CleanupUnconfirmed) as exc:
-            if self.lease_lost.is_set():
-                raise StaleLease("The Runner lost its lease while processing.") from exc
-            elapsed = time.monotonic() - started
-            if isinstance(exc, CleanupUnconfirmed):
-                self.queue.transition(claim, "CANCELLING", "CANCELLING")
-                self.queue.transition(claim, "CANCEL_UNCONFIRMED", "CANCEL_UNCONFIRMED",
-                                      error=("CANCEL_UNCONFIRMED", str(exc)), elapsed=elapsed)
-                self.stop.set()
-            elif self.queue.cancel_pending(claim.job["id"]):
-                self.queue.transition(claim, "CANCELLING", "CANCELLING")
-                self.queue.transition(claim, "CANCELLED", "CANCELLED",
-                                      error=("CANCELLED", "Cancellation reconciled."), elapsed=elapsed)
-            else:
-                self.queue.transition(claim, "INTERRUPTED", "INTERRUPTED",
-                                      error=("INTERRUPTED", "Runner stopped."), elapsed=elapsed)
+            self.stop_attempt(claim, exc, time.monotonic() - started)
         except (IntakeError, ProcessTimedOut, OSError) as exc:
             if isinstance(exc, OSError):
                 LOG.error("runner_execution_system_error", extra={"fields": {
                     "job_id": claim.job["id"], "execution_id": claim.execution["id"],
                     "errno": exc.errno, "winerror": getattr(exc, "winerror", None),
                 }})
-            if self.queue.cancel_pending(claim.job["id"]):
-                self.queue.transition(claim, "CANCELLING", "CANCELLING")
-                self.queue.transition(claim, "CANCELLED", "CANCELLED",
-                                      error=("CANCELLED", "Cancellation reconciled."),
-                                      elapsed=time.monotonic() - started)
-            else:
-                error = (exc.code, str(exc)) if isinstance(exc, IntakeError) else (
-                    ("TIMEOUT", "The controlled fixture exceeded its deadline.") if isinstance(exc, ProcessTimedOut)
-                    else ("INVALID_OUTPUT", "The Runner could not access or publish an artifact."))
-                execution_status = (
-                    "UNAVAILABLE" if error[0] == "UNAVAILABLE"
-                    else "TIMED_OUT" if error[0] in {"TIMEOUT", "ENGINE_TIMEOUT", "MEDIA_VALIDATION_TIMEOUT"}
-                    else "FAILED"
-                )
-                status = "PARTIAL_SUCCESS" if self.queue.has_clips(claim.job["id"]) else "FAILED"
-                self.queue.transition(claim, status, execution_status, error=error, elapsed=time.monotonic() - started)
+            error = (exc.code, str(exc)) if isinstance(exc, IntakeError) else (
+                ("TIMEOUT", "The controlled fixture exceeded its deadline.") if isinstance(exc, ProcessTimedOut)
+                else ("INVALID_OUTPUT", "The Runner could not access or publish an artifact."))
+            execution_status = (
+                "UNAVAILABLE" if error[0] == "UNAVAILABLE"
+                else "TIMED_OUT" if error[0] in {"TIMEOUT", "ENGINE_TIMEOUT", "MEDIA_VALIDATION_TIMEOUT"}
+                else "FAILED"
+            )
+            try:
+                return self.queue.finish_attempt(claim, execution_status, error, time.monotonic() - started)
+            except CancellationRequested as cancelled:
+                self.stop_attempt(claim, cancelled, time.monotonic() - started)
         finally:
             finished.set()
             watcher.join()
+
+    def stop_attempt(self, claim, exc, elapsed):
+        if self.lease_lost.is_set():
+            raise StaleLease("The Runner lost its lease while processing.") from exc
+        if isinstance(exc, CleanupUnconfirmed):
+            self.queue.terminate_job(claim, "CANCEL_UNCONFIRMED", ("CANCEL_UNCONFIRMED", str(exc)), elapsed)
+            self.stop.set()
+        elif self.queue.cancel_pending(claim.job["id"]):
+            self.queue.terminate_job(claim, "CANCELLED", ("CANCELLED", "Cancellation reconciled."), elapsed)
+        else:
+            self.queue.terminate_job(claim, "INTERRUPTED", ("INTERRUPTED", "Runner stopped."), elapsed)
 
     def _reconcile_process_journals(self, journals, deadline):
         for path in journals:

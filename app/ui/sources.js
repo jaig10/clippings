@@ -6,6 +6,7 @@ const ingestionsList = document.querySelector("#ingestions-list");
 const ingestionsEmpty = document.querySelector("#ingestions-empty");
 const jobsList = document.querySelector("#jobs-list");
 const jobsStatus = document.querySelector("#jobs-status");
+let displayedJobs;
 let jobTimer;
 let ingestionTimer;
 
@@ -110,20 +111,56 @@ async function refreshIngestions() {
 async function refreshJobs() {
   try {
     const { body: jobs } = await api("/api/v1/jobs");
+    const snapshot = JSON.stringify(jobs);
+    if (snapshot === displayedJobs) return;
+    displayedJobs = snapshot;
     jobsList.replaceChildren();
     jobsStatus.textContent = jobs.length ? "" : "No jobs queued yet.";
     for (const job of jobs) {
       const row = document.createElement("li");
       const state = document.createElement("strong");
       const details = document.createElement("span");
-      state.textContent = job.status.replaceAll("_", " ");
+      state.textContent = job.mode + " · " + job.status.replaceAll("_", " ");
+      if (job.primary_status) state.textContent += " · primary " + job.primary_status.replaceAll("_", " ");
       details.textContent = job.executions.map(item =>
-        item.engine_key + " · " + item.status.replaceAll("_", " ")).join(", ");
+        item.engine_key + " (" + item.role + ") · " + item.status.replaceAll("_", " ") +
+        (item.duration_seconds == null ? "" : " · " + item.duration_seconds.toFixed(1) + " s") +
+        (item.transcript_source ? " · transcript " + item.transcript_source.replaceAll("_", " ") : "") +
+        (item.engine_version ? " · " + item.engine_version.slice(0, 12) : "") +
+        (item.error_code ? " · " + item.error_code : "")).join(", ");
       row.append(state, " ", details);
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      const active = ["QUEUED", "PREPARING", "RUNNING", "CANCELLING"].includes(job.status);
+      if (active) {
+        const cancel = document.createElement("button");
+        cancel.textContent = job.cancel_requested_at ? "Cancelling…" : "Cancel job";
+        cancel.disabled = Boolean(job.cancel_requested_at);
+        cancel.addEventListener("click", () => jobAction(cancel, job.id, "cancel"));
+        actions.append(cancel);
+      } else if (job.executions.some(item => ["FAILED", "TIMED_OUT", "UNAVAILABLE", "INTERRUPTED",
+                                               "PARTIAL_SUCCESS", "CANCEL_UNCONFIRMED"].includes(item.status))) {
+        const retry = document.createElement("button");
+        retry.textContent = "Retry unfinished attempts";
+        retry.addEventListener("click", () => jobAction(retry, job.id, "retry"));
+        actions.append(retry);
+      }
+      row.append(actions);
       jobsList.append(row);
     }
   } catch (error) {
     jobsStatus.textContent = error.message;
+  }
+}
+
+async function jobAction(button, jobId, action) {
+  button.disabled = true;
+  try {
+    await api("/api/v1/jobs/" + encodeURIComponent(jobId) + "/" + action, { method: "POST" });
+    await refreshJobs();
+  } catch (error) {
+    jobsStatus.textContent = error.message;
+    button.disabled = false;
   }
 }
 

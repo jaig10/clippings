@@ -233,7 +233,8 @@ def test_clips_kitty_settings_validation_and_pinned_checkout(tmp_path):
         assert res.status_code == 422 and res.json()["error"]["code"] == "UNAVAILABLE"
 
         compare = client.post("/api/v1/jobs", json={"source_id": sid, "mode": "compare", "engines": ["clips_kitty"]})
-        assert compare.status_code == 422 and compare.json()["error"]["code"] == "INPUT_REJECTED"
+        assert compare.status_code == 202
+        assert compare.json()["executions"][0]["role"] == "compare"
 
     real_repo = Path("D:/ai/phase1-clippings-20261201/clips-studio")
     real_py = Path("D:/ai/phase1-clippings-20261201/kitty-env/Scripts/python.exe")
