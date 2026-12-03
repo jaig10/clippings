@@ -5,8 +5,8 @@
 **Version:** 1.0.0  
 **Last updated:** 2026-12-03  
 **Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
-**Current accepted implementation:** Phase C, commit `26183b9461cef06ed7090d3249e19531d9831e99`  
-**Next authorized phase:** Phase D — OpenShorts adapter
+**Current accepted implementation:** Phase D, commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c`\
+**Next authorized phase:** Phase E — Comparison and evaluation
 
 ---
 
@@ -71,8 +71,8 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 | Phase B | Durable jobs, Runner and common clip pipeline | **ACCEPTED**; commit `3290413650e6ffd5d640780c85a51aca76a6e09c` |
 | Phase B2 | Asynchronous YouTube ingestion | **ACCEPTED**; commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0` |
 | Phase C | Clips Kitty adapter | **ACCEPTED**; commit `26183b9461cef06ed7090d3249e19531d9831e99` |
-| Phase D | OpenShorts adapter | **AUTHORIZED — NEXT**; provenance gate accepted at `68b849467e093485d293cdbe86683aec53aa8be3` |
-| Phase E | Comparison and evaluation | Not authorized |
+| Phase D | OpenShorts adapter | **ACCEPTED**; commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c` |
+| Phase E | Comparison and evaluation | **AUTHORIZED — NEXT**; automatic evaluator decision requires review before implementation |
 | Phase F | Optional SupoClip adapter | Not authorized |
 
 Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
@@ -84,6 +84,8 @@ Phase B2 was accepted on 2026-12-03 at commit `7cf56404b60a96fbde2159ac19e198a83
 Phase C was accepted on 2026-12-03 at commit `26183b9461cef06ed7090d3249e19531d9831e99`. The reviewer inspected the Clips Kitty contract memo (`8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672`), adapter/Runner/process supervision changes, 37-test suite results, and real local-source vertical clip validation, and authorized Phase D — OpenShorts adapter — subject to resolving and submitting the LLD Section 23 / 10.2 OpenShorts provenance gate before adapter implementation.
 
 The Phase D provenance gate review accepted `68b849467e093485d293cdbe86683aec53aa8be3` and authorized adapter implementation. The reviewer approved a private child lookup path verified against the configured absolute FFmpeg and FFprobe executables. The same configured paths are passed directly to the common validation tools. [OpenShorts provenance and compatibility decision](PHASE_D_PROVENANCE.md)
+
+Phase D was accepted on 2026-12-03 at `da6f279a73c66ee33fb7a947f5f974bd5140d75c`. The reviewer inspected the implementation and submitted Windows evidence for both transcript modes, cancellation, timeout and fail-closed verification. Phase E is authorized, with the separate scoring decision required before automatic scoring implementation. [Phase D evidence](PHASE_D_EVIDENCE.md)
 
 Do not redo an accepted phase or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
 
@@ -304,15 +306,14 @@ Completion requires a final independent review of the integrated application. Ph
 
 ## 11. Immediate instruction
 
-**Phase C — Clips Kitty adapter — is accepted at commit `26183b9461cef06ed7090d3249e19531d9831e99`. The next authorized phase is Phase D — OpenShorts adapter.**
+**Phase D — OpenShorts adapter — is accepted at commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c`. The next authorized phase is Phase E — Comparison and evaluation.**
 
 The implementation LLM must:
 
-1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` (Sections 10.2, Phase D, and 23), this roadmap, and inspect the current repository/working tree.
-2. Confirm that HEAD contains the accepted Phase C implementation `26183b9461cef06ed7090d3249e19531d9831e99` or a legitimate descendant.
-3. Resolve the OpenShorts provenance gate in LLD Section 23 and Section 10.2 first (reconcile exact upstream base commit, reviewed port commit, resulting patched tree, patch SHA-256, pinned Windows CLI profile, process ownership, cancellation, and cleanup behaviour) and submit that provenance evidence before implementing adapter code.
-4. Once the provenance gate is satisfied, implement only Phase D through the same Phase B normalization and validation pipeline.
-5. Do not start Phase E (comparison/evaluation), Phase F (SupoClip), automatic editorial evaluation, publishing, or analytics during Phase D.
+1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` and the Phase E scope, and inspect the current repository and working tree.
+2. Confirm that HEAD contains the accepted Phase D revision.
+3. Implement the authorized comparison, grouping, playback, blind-review and manual evaluation work. Submit the focused evaluator decision and wait for its review before implementing automatic scoring.
+4. Verify the Phase E acceptance criteria and submit the exact commit with the required evidence. Phase F, publishing and analytics remain outside this phase.
 
 ---
 
