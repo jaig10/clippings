@@ -26,6 +26,8 @@ The Windows workstation's downloaded artifacts matched both published hashes. A 
 
 For a criterion, the server first validates the manifest coverage below. Transcript time is relative to clip time, with origin and sampled intervals recorded. The model may abstain even if the minimum evidence is present. It may judge only the covered clip time and cannot infer events before or after the clip. Observable anchors are examples within each criterion; use 0 for directly evidenced unusability, and reserve null for insufficient evidence.
 
+Apply the same scale to all six criteria. Scores 1 and 2 represent observable performance between unusable and the 3 anchor. Score 4 falls between the 3 and 5 anchors. Scores 6 and 7 fall between the 5 and 8 anchors, with 7 closer to 8. Score 9 falls between the 8 and 10 anchors. Choose the nearest supported integer and break an exact tie toward the lower integer. A gap or ambiguity in the evidence yields null rather than an intermediate score. A score of 0 requires positive evidence that the criterion is unusable.
+
 | Criterion and weight | Minimum evidence, otherwise abstain | Anchors at 3, 5, 8 and 10 |
 | --- | --- | --- |
 | Story/context completeness, 25% | Clip-local transcript or visible action sequence with opening, middle and closing observations; at least three timestamped observations across all thirds. Claims about speech need supported transcript evidence. | 3 context mostly missing; 5 subject apparent with important gaps; 8 setup and development clear; 10 complete standalone story or explanation. |
