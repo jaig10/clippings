@@ -29,7 +29,7 @@ def read_return(data, labels, packet):
         for criterion in RUBRIC:
             score, reason = row[criterion].strip(), row[f"{criterion}_reason"].strip()
             detail = f"{packet} row {index}/{criterion}"
-            require(score == "null" or re.fullmatch(r"[0-9]|10", score), f"{detail}: expected 0–10 or null.")
+            require(score == "null" or re.fullmatch(r"[0-9]|10", score), f"{detail}: expected 0 to 10 or null.")
             rating = {"score": None if score == "null" else int(score)}
             if reason:
                 rating["reason"] = reason
