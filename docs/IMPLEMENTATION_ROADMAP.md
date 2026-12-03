@@ -3,10 +3,10 @@
 **Project:** YouTube Shorts Clipping & Evaluation Platform  
 **Document status:** Execution contract  
 **Version:** 1.0.0  
-**Last updated:** 2026-12-03  
+**Last updated:** 2026-12-04  
 **Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
-**Current accepted implementation:** Phase E comparison and manual-review core, commit `2075220d6716d2e30a1562df7f1c354bba4f7e06`\
-**Next authorized work:** Initial-release integration and final acceptance against Section 10 and LLD Section 22.
+**Current accepted implementation:** Initial release accepted at commit `2f848848e654b40be87d50d1450ba9da32411ac2` (runtime baseline `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`).  
+**Next authorized work:** None automatically authorized; any future work on automatic evaluator calibration/inference, Phase F (SupoClip), publishing, or Analytics requires separate explicit scope and authorization.
 
 ---
 
@@ -74,6 +74,7 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 | Phase D | OpenShorts adapter | **ACCEPTED**; commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c` |
 | Phase E | Comparison and optional manual/blind review | **CORE ACCEPTED** at `2075220d6716d2e30a1562df7f1c354bba4f7e06`. The initial-release scope amendment defers automatic scoring and ranking. Windows provider qualification is separate technical evidence accepted at `6415c4063e4621342e044fcb98dd66373367cce2`. |
 | Phase F | Optional SupoClip adapter | **INTENTIONALLY_DEFERRED_FOR_INITIAL_RELEASE** by independent review. No Linux endpoint is configured. The adapter, remote integration test and HTTPS transport verification are deferred. |
+| Initial release | Integrated native application and final acceptance (Section 10 & LLD Section 22) | **ACCEPTED**; commit `2f848848e654b40be87d50d1450ba9da32411ac2` (`ACCEPTED — INITIAL RELEASE COMPLETE`, runtime baseline `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`; LLD Criterion 17 deferred with Phase F; evaluator inference/scoring/ranking, SupoClip, publishing, and Analytics remain outside scope). Next authorized phase: None without separate authorization. |
 
 Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
 
@@ -92,6 +93,8 @@ The Phase E reviewer accepted the written evaluator contract at `e36ec045470f8f0
 The reviewer accepted the Phase E comparison and human-review core on 2026-12-03 at `2075220d6716d2e30a1562df7f1c354bba4f7e06`. The local workstation returned `RESOURCE_UNAVAILABLE` at the initial provider preflight. [Phase E core evidence](PHASE_E_CORE_EVIDENCE.md)
 
 The reviewer accepted the native Windows provider qualification at `6415c4063e4621342e044fcb98dd66373367cce2`. The exact CPU profile passed the synthetic smoke on Windows Server 2022 and measured a post-qualification minimum of 3,932 MiB each for available physical memory and commit headroom before future model loads. Human references, caption verification, corpus freeze and held-out calibration remain separate gates. [Windows provider evidence](PHASE_E_WINDOWS_PROVIDER_EVIDENCE.md)
+
+The initial release was independently accepted on 2026-12-04 at commit `2f848848e654b40be87d50d1450ba9da32411ac2` (`ACCEPTED — INITIAL RELEASE COMPLETE`, based on tested runtime baseline `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`, 92 passed tests, and native Windows E2E verification with SupoClip absent; LLD Criterion 17 remains deferred with Phase F, and automatic evaluator inference/scoring/ranking, SupoClip, YouTube publishing, and Analytics remain excluded). No further phase is automatically authorized. [Release integration evidence](RELEASE_INTEGRATION_EVIDENCE.md)
 
 Do not redo an accepted phase or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
 
