@@ -36,6 +36,7 @@ from .intake import (
 from .openshorts import produce_openshorts
 from .processes import CleanupUnconfirmed, ProcessCancelled, ProcessTimedOut, RunnerLockBusy, prior_process_alive, runner_lock, run_owned
 from .queue import CancellationRequested, LeaseUnavailable, Queue, StaleLease
+from .resources import engine_preflight
 from .settings import load_settings
 from .youtube import (
     build_yt_dlp_command,
@@ -117,7 +118,6 @@ class Runner:
         watcher.start()
         try:
             self.guard(claim)
-            self.storage.preflight()
             engine_key = claim.execution["engine_key"]
             if engine_key == "fixture":
                 if not self.settings.fixture_enabled:
@@ -135,6 +135,10 @@ class Runner:
             if "engine_unavailable" in snapshot:
                 raise IntakeError("UNAVAILABLE", snapshot["engine_unavailable"], 422)
             raw, scratch, logs = self.evidence_paths(claim)
+            if engine_key == "fixture":
+                self.storage.preflight()
+            else:
+                engine_preflight(self.storage, logs)
             stage_counts = Counter()
 
             def run(command, label, timeout):
@@ -212,7 +216,7 @@ class Runner:
                 ("TIMEOUT", "The controlled fixture exceeded its deadline.") if isinstance(exc, ProcessTimedOut)
                 else ("INVALID_OUTPUT", "The Runner could not access or publish an artifact."))
             execution_status = (
-                "UNAVAILABLE" if error[0] == "UNAVAILABLE"
+                "UNAVAILABLE" if error[0] in {"UNAVAILABLE", "RESOURCE_PREFLIGHT_FAILED"}
                 else "TIMED_OUT" if error[0] in {"TIMEOUT", "ENGINE_TIMEOUT", "MEDIA_VALIDATION_TIMEOUT"}
                 else "FAILED"
             )

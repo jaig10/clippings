@@ -6,6 +6,8 @@ app:
 storage:
   allowed_import_roots: []
   minimum_free_space_gib: 10
+  minimum_system_free_bytes: 2147483648
+  minimum_available_memory_bytes: 1073741824
   replace_retry_attempts: 5
   replace_retry_delay_ms: 150
 uploads:

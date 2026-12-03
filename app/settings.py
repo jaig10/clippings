@@ -23,6 +23,8 @@ class AppSettings(Section):
 class StorageSettings(Section):
     allowed_import_roots: list[Path] = Field(default_factory=list)
     minimum_free_space_gib: float = Field(default=10, ge=0, allow_inf_nan=False)
+    minimum_system_free_bytes: int = Field(default=2 * 1024**3, ge=0)
+    minimum_available_memory_bytes: int = Field(default=1024**3, ge=0)
     replace_retry_attempts: int = Field(default=5, ge=1, le=20)
     replace_retry_delay_ms: int = Field(default=150, ge=0, le=2000)
 

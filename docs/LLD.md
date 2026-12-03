@@ -69,7 +69,7 @@ Do not introduce PostgreSQL, Redis, Celery, Kubernetes, distributed workers, a c
 - Automatic deletion of weak clips.
 - Native Windows SupoClip porting.
 - Unqualified full API/cloud deployments of the engines.
-- Asynchronous YouTube ingestion in the initial source-management milestone.
+- Asynchronous YouTube ingestion in the initial source-management milestone (Phase A). The initial release includes the accepted Phase B2 workflow.
 
 ## 1.3 Development philosophy
 
@@ -398,11 +398,11 @@ If identical content already exists, return the existing source record and disca
 
 The initial release supports synchronous, streamed source upload and controlled local-file registration.
 
-YouTube URL ingestion is deferred until a durable asynchronous ingestion workflow is implemented.
+The initial release also supports the accepted Phase B2 durable asynchronous YouTube URL ingestion workflow.
 
 No endpoint may claim to queue a YouTube download unless the queue, status model, cancellation and recovery behaviour exist.
 
-When implemented, add a `source_ingestions` table:
+The `source_ingestions` table records:
 
 | Field | Purpose |
 |---|---|
@@ -423,7 +423,7 @@ When implemented, add a `source_ingestions` table:
 
 The runner must process ingestion tasks sequentially under the same single-runner lease. It must not execute an ingestion and an engine job concurrently.
 
-The eventual API contract is:
+The Phase B2 API contract is:
 
 `POST /api/v1/sources/youtube` → `202 Accepted`
 
@@ -1970,6 +1970,10 @@ Errors contain stable code, message and optional details.
 | POST | `/sources/register` | Controlled local-file registration |
 | GET | `/sources` | List sources |
 | GET | `/sources/{id}` | Source detail |
+| POST | `/sources/youtube` | Queue a YouTube ingestion and return 202 |
+| GET | `/source-ingestions` | List ingestion status |
+| GET | `/source-ingestions/{id}` | Read an ingestion status |
+| POST | `/source-ingestions/{id}/cancel` | Request ingestion cancellation |
 | POST | `/jobs` | Create job; return 202 |
 | GET | `/jobs` | List jobs |
 | GET | `/jobs/{id}` | Job and execution status |
@@ -1983,7 +1987,7 @@ Errors contain stable code, message and optional details.
 | POST | `/review-sessions/{id}/reveal` | End/reveal review |
 | PUT | `/review-sessions/{id}/items/{label}/evaluation` | Save blind evaluation |
 
-YouTube ingestion endpoints are intentionally absent from the initial API.
+The Phase B2 ingestion routes use the same single Runner as engine jobs.
 
 ## 16.2 Upload contract
 

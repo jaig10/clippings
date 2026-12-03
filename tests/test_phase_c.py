@@ -21,6 +21,12 @@ from app.settings import Settings
 from tests.test_phase_b import poll, running, wait_terminal
 
 
+@pytest.fixture(autouse=True)
+def available_test_memory(monkeypatch):
+    monkeypatch.setattr("app.resources.available_memory_bytes", lambda: 2 * 1024**3)
+    monkeypatch.setattr("app.resources.system_free_bytes", lambda: 3 * 1024**3)
+
+
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))

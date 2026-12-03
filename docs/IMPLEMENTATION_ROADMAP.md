@@ -6,7 +6,7 @@
 **Last updated:** 2026-12-03  
 **Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
 **Current accepted implementation:** Phase E comparison and manual-review core, commit `2075220d6716d2e30a1562df7f1c354bba4f7e06`\
-**Next implementation authorization:** Pending independent acceptance of the initial-release scope amendment and separate authorization to proceed.
+**Next authorized work:** Initial-release integration and final acceptance against Section 10 and LLD Section 22.
 
 ---
 
@@ -73,7 +73,7 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 | Phase C | Clips Kitty adapter | **ACCEPTED**; commit `26183b9461cef06ed7090d3249e19531d9831e99` |
 | Phase D | OpenShorts adapter | **ACCEPTED**; commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c` |
 | Phase E | Comparison and optional manual/blind review | **CORE ACCEPTED** at `2075220d6716d2e30a1562df7f1c354bba4f7e06`. The initial-release scope amendment defers automatic scoring and ranking. Windows provider qualification is separate technical evidence accepted at `6415c4063e4621342e044fcb98dd66373367cce2`. |
-| Phase F | Optional SupoClip adapter | Not authorized |
+| Phase F | Optional SupoClip adapter | **INTENTIONALLY_DEFERRED_FOR_INITIAL_RELEASE** by independent review. No Linux endpoint is configured. The adapter, remote integration test and HTTPS transport verification are deferred. |
 
 Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
 
@@ -309,18 +309,18 @@ The initial release is complete when:
 - Logs, provenance, cancellation and failure diagnostics are usable.
 - The LLD Section 22 initial-release acceptance criteria are satisfied or any explicitly deferred item has a reviewed disposition.
 
-Completion requires a final independent review of the integrated application. Phase F may be recorded as intentionally deferred if no Linux endpoint is configured; the native application must remain complete and usable without it.
+Completion requires a final independent review of the integrated application. The reviewer approved deferring Phase F for this release because the Windows application has no configured Linux SupoClip endpoint. LLD criterion 17 HTTPS transport verification is deferred with the remote integration. Criterion 16 still requires the native application to start, remain usable and complete native integration with SupoClip absent.
 
 ## 11. Immediate instruction
 
-**Implementation remains paused. The Phase E comparison and optional manual/blind-review core is accepted at `2075220d6716d2e30a1562df7f1c354bba4f7e06`.**
+**The scope amendment is accepted at `3e37692e0d8c02971520b5685b7b8fce8a4dc215`. The owner resumed the goal and the reviewer authorized initial-release integration and final acceptance work from that baseline on 2026-12-04.**
 
 The implementation LLM must:
 
 1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` and the Phase E scope, and inspect the current repository and working tree.
 2. Confirm that HEAD contains the accepted Phase E core revision and verify the latest independent review decision.
-3. Submit this documentation-only amendment for independent review before advancing. Preserve the evaluator calibration and held-out gates for a later release. This amendment grants no authorization for evaluator implementation or inference.
-4. After independent acceptance and explicit authorization to resume, propose initial-release integration and final acceptance under Section 10. Phase F remains optional and requires a reviewed disposition if deferred. Publishing and Analytics remain outside the initial release.
+3. Verify the integrated native application against Section 10 and all 35 LLD Section 22 criteria. Record current evidence, including the SupoClip-absent run and the reviewed criterion 17 deferral.
+4. Submit the exact resulting revision for independent final acceptance. Preserve the evaluator and its qualification gates for a later release. Evaluator implementation and inference, SupoClip implementation, publishing and Analytics stay outside this integration scope.
 
 ---
 

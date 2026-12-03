@@ -1,3 +1,4 @@
+import json
 import pytest
 import shutil
 from threading import Event
@@ -70,6 +71,8 @@ def test_shadow_primary_published_while_alternative_is_running(phase_b, monkeypa
     client, settings, _ = phase_b
     source = create_source(phase_b)
     settings.engines.clips_kitty.enabled = True
+    monkeypatch.setattr("app.resources.available_memory_bytes", lambda: 2 * 1024**3)
+    monkeypatch.setattr("app.resources.system_free_bytes", lambda: 3 * 1024**3)
     original_snapshot = job_module.engine_snapshot
     monkeypatch.setattr(job_module, "engine_snapshot", lambda engine, config, source: (
         ("comparison-fixture", {}) if engine == "clips_kitty" else original_snapshot(engine, config, source)
@@ -112,6 +115,33 @@ def test_shadow_primary_published_while_alternative_is_running(phase_b, monkeypa
             release.set()
     clips = client.get(f"/api/v1/jobs/{job_id}/clips").json()
     assert {item["engine_key"] for item in clips} == ({"fixture"} if cancel else {"fixture", "clips_kitty"})
+
+
+def test_resource_preflight_refuses_launch_and_preserves_fallback(phase_b, monkeypatch):
+    client, settings, _ = phase_b
+    source = create_source(phase_b)
+    settings.engines.clips_kitty.enabled = True
+    original_snapshot = job_module.engine_snapshot
+    monkeypatch.setattr(job_module, "engine_snapshot", lambda engine, config, source: (
+        ("resource-fixture", {}) if engine == "clips_kitty" else original_snapshot(engine, config, source)
+    ))
+    monkeypatch.setattr("app.resources.available_memory_bytes", lambda: 1)
+    monkeypatch.setattr("app.resources.system_free_bytes", lambda: 3 * 1024**3)
+    monkeypatch.setattr(runner_module, "produce_clips_kitty", lambda *args: pytest.fail("Engine was launched"))
+    queued = client.post("/api/v1/jobs", json={"source_id": source, "mode": "fallback",
+                         "engines": ["clips_kitty", "fixture"], "fallback_order": ["clips_kitty", "fixture"]})
+    assert queued.status_code == 202, queued.text
+    identifier = queued.json()["id"]
+    with running(settings):
+        job = wait_terminal(client, identifier)
+    first, second = job["executions"]
+    assert (job["status"], first["status"], first["error_code"], second["status"]) == (
+        "SUCCEEDED", "UNAVAILABLE", "RESOURCE_PREFLIGHT_FAILED", "SUCCEEDED",
+    )
+    path = settings.app.data_dir / "jobs" / identifier / "executions" / first["id"] / "logs/resource-preflight.json"
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    assert receipt["observed"]["available_memory_bytes"] == 1
+    assert receipt["unmet"] == ["available_memory_bytes"]
 
 
 def test_clip_ranges_and_separate_opaque_blind_review(phase_b):
