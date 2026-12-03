@@ -54,7 +54,37 @@ def read_rating(rating, label):
     return score
 
 
-def human_reference(clip, label):
+def caption_coverage(clip, root, label):
+    duration = clip["duration_ms"]
+    require(type(duration) is int and duration > 0, f"{label}: invalid measured clip duration.")
+    cues = index_rows(clip["caption_cues"], "caption cue")
+    frames, cue_spans, speech_spans, thirds = set(), set(), set(), set()
+    for identifier, cue in cues.items():
+        detail = f"{label}/{identifier}"
+        frame, speech = cue["frame"], cue["speech"]
+        start, end, at = cue["start_ms"], cue["end_ms"], frame["at_ms"]
+        speech_start, speech_end = speech["start_ms"], speech["end_ms"]
+        require(all(type(time) is int for time in (start, end, at, speech_start, speech_end))
+                and 0 <= start <= at < end <= duration
+                and 0 <= speech_start < speech_end <= duration,
+                f"{detail}: invalid caption cue or speech timings.")
+        require(frame["readable"] is True, f"{detail}: visible cue must be readable.")
+        frame_hash = verify_asset(frame, root, detail + "/frame")
+        verify_asset(speech, root, detail + "/speech")
+        span = (speech_start, speech_end)
+        require(frame_hash not in frames and (start, end) not in cue_spans and span not in speech_spans,
+                f"{detail}: reused caption or speech observation.")
+        frames.add(frame_hash)
+        cue_spans.add((start, end))
+        speech_spans.add(span)
+        thirds.add(3 * at // duration)
+    covered = thirds == {0, 1, 2}
+    require(clip["visible_caption_evidence"] is covered,
+            f"{label}: visible caption evidence requires distinct corroborated cues across all thirds.")
+    return covered
+
+
+def human_reference(clip, label, captions_supported):
     ratings = index_rows(clip["ratings"], "rater")
     require(len(ratings) == 2, f"{label}: exactly two blind original ratings are required.")
     adjudications = clip.get("adjudications", {})
@@ -67,7 +97,7 @@ def human_reference(clip, label):
     for criterion in RUBRIC:
         detail = f"{label}/{criterion}"
         left, right = (read_rating(rating["criteria"][criterion], detail) for rating in ratings.values())
-        if criterion == "captions" and not clip["visible_caption_evidence"]:
+        if criterion == "captions" and not captions_supported:
             require(left is None and right is None, f"{detail}: no verified visible evidence.")
         score = None
         if left is not None and right is not None:
@@ -85,9 +115,9 @@ def human_reference(clip, label):
     require(set(adjudications) == expected_adjudications, f"{label}: unexpected adjudication.")
     covered = {key for key, score in reference.items() if score is not None}
     if not CORE <= covered:
-        return reference, None
+        return reference, None, "unscored"
     weighted = sum(Fraction(reference[key]) * RUBRIC[key] for key in covered) / sum(RUBRIC[key] for key in covered)
-    return reference, [weighted.numerator, weighted.denominator]
+    return reference, [weighted.numerator, weighted.denominator], "full" if covered == RUBRIC.keys() else "provisional"
 
 
 def verify_corpus(manifest, root):
@@ -138,8 +168,9 @@ def verify_corpus(manifest, root):
                 f"{identifier}: missing media validation.")
         require(type(clip["caption_track"]) is bool and type(clip["visible_caption_evidence"]) is bool,
                 f"{identifier}: missing caption evidence classification.")
-        criteria, weighted = human_reference(clip, identifier)
-        expected = {"criteria": criteria, "weighted_score_ratio": weighted}
+        covered = caption_coverage(clip, root, identifier)
+        criteria, weighted, reference_type = human_reference(clip, identifier, covered)
+        expected = {"criteria": criteria, "weighted_score_ratio": weighted, "type": reference_type}
         # Compare JSON types as well as values so true cannot masquerade as the score 1.
         supplied = clip["reference"]
         require(set(supplied) == expected.keys() and set(supplied["criteria"]) == set(RUBRIC)

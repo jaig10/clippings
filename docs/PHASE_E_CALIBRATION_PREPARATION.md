@@ -24,6 +24,8 @@ Expand to at least 18 calibration and 24 held-out clips. Use at least three cate
 
 Record `caption_track` for a supplied subtitle or caption input. Separately record `visible_caption_evidence` for the rendered clip. Caption accuracy requires at least three distinct readable caption cues spanning the opening, middle and ending that match timestamped speech. Apply the same coverage rule to visible captions already embedded in an original. Assess observable word or timing errors with the [approved anchors](PHASE_E_EVALUATOR_DECISION.md#evidence-requirements-and-scoring-anchors). When cues cannot be read, timed or paired with speech, the criterion is null with a reason. A sidecar provides transcript evidence and requires corroborating visible cues for caption accuracy.
 
+Record each observed cue in `caption_cues`, using clip-relative milliseconds. Link it to a hash-verified readable frame sampled within the displayed cue and a hash-verified corresponding transcript artifact with its speech interval. Use the measured clip duration to classify frame times into thirds. The visible and speech intervals can differ when documenting a real timing error. Use an empty cue list if there are no qualifying observations. Numeric caption ratings require at least one qualifying observation in each third. Keep frame and transcript artifacts private and review their readability, timing and content correspondence against the clip.
+
 ### Blind collection and reference calculation
 
 Give each of two human raters an independently ordered blind copy labeled with opaque IDs and a consistent playback interface. Remove revealing file names and hide engine metadata, split, selection notes, model results and prior ratings. The raters complete and submit their ratings independently without discussing individual clips or revising scores in response to another rater. Preserve both original ratings. Each of the six criteria receives an integer from 0 to 10 or null with a reason if evidence is insufficient.
@@ -44,10 +46,11 @@ Run `python -m scripts.verify_calibration_corpus $manifest $mediaRoot` from the 
 | --- | --- |
 | Manifest | `rubric_version` (`"1"`), `weights` from the application rubric, `frozen_before_held_out_inference` attestation, `sources`, `clips` |
 | Source | `id`, stable `work_id`, canonical original-work `origin`, `split` (`calibration` or `held_out`), `category`, documented `authorization`, `duration_ms`, media-root-relative `path`, `sha256` |
-| Clip | `id`, `source_id`, `source_sha256`, `split`, `start_ms`, `end_ms`, `path`, `sha256`, `inclusion_reason`, `ffprobe_passed`, `full_decode`, `caption_track`, `visible_caption_evidence`, `ratings`, `reference` and `adjudications` when required |
+| Clip | `id`, `source_id`, `source_sha256`, `split`, source `start_ms` and `end_ms`, measured clip `duration_ms`, `path`, `sha256`, `inclusion_reason`, `ffprobe_passed`, `full_decode`, `caption_track`, `visible_caption_evidence`, `caption_cues`, `ratings`, `reference` and `adjudications` when required |
+| Caption cue | `id`, `start_ms`, `end_ms`, `frame` with `path`, `sha256`, `at_ms` and `readable`, and `speech` with `path`, `sha256`, `start_ms` and `end_ms`. Both artifact paths are media-root-relative. |
 | Original rating | Pseudonymous rater `id` and `criteria` keyed by `story`, `hook`, `framing`, `captions`, `ending`, `editing`. Each criterion contains `score` and a `reason` if null. |
 | Adjudication | Map keyed by criterion. Store the third `rater_id`, `score` and a `reason` if null. |
-| Reference | `criteria` with the derived numeric values or null, plus `weighted_score_ratio` as a reduced `[numerator, denominator]` or null. |
+| Reference | `criteria` with the derived numeric values or null, `weighted_score_ratio` as a reduced `[numerator, denominator]` or null, and `type` of `full`, `provisional` or `unscored`. The exact non-null criterion set identifies a provisional group. |
 
 The verifier checks the consistency of stored claims. Retain separate local evidence for the rights assessment, original-work identity across different encodes, media validation, rater independence, and timing of the freeze. Keep a private exclusion log for candidates that never enter the manifest. The pilot evidence predates the freeze and has no independent ratings.
 
