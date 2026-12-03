@@ -1,0 +1,98 @@
+name: One-off Phase E native Windows provider smoke
+
+on:
+  push:
+    branches: [codex/phase-e-native-provider-smoke]
+    paths: [.github/workflows/phase-e-native-provider-smoke.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    if: github.repository == 'jaig10/clippings' && github.ref == 'refs/heads/codex/phase-e-native-provider-smoke'
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      ACCEPTED_COMMIT: 133690af073cc8f60ce458eb6859c1f0c4c3597c
+      EVIDENCE_DIR: ${{ runner.temp }}/phase-e-provider-evidence
+    steps:
+      - name: Set up Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Prepare the accepted harness and public pinned artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sourceRoot = Join-Path $env:RUNNER_TEMP 'phase-e-accepted-source'
+          $assetRoot = Join-Path $env:RUNNER_TEMP 'phase-e-provider-assets'
+          New-Item -ItemType Directory -Path $assetRoot, $env:EVIDENCE_DIR | Out-Null
+          git clone --no-checkout https://github.com/jaig10/clippings.git $sourceRoot
+          git -C $sourceRoot checkout --detach $env:ACCEPTED_COMMIT
+          if ((git -C $sourceRoot rev-parse HEAD) -ne $env:ACCEPTED_COMMIT) { throw 'Harness commit mismatch.' }
+          @{
+            accepted_commit = $env:ACCEPTED_COMMIT
+            workflow_commit = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            runner_os = $env:RUNNER_OS
+            runner_arch = $env:RUNNER_ARCH
+            image_os = $env:ImageOS
+            image_version = $env:ImageVersion
+            python = (python --version)
+          } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $env:EVIDENCE_DIR 'run.json')
+          $archive = Join-Path $assetRoot 'llama-b12898-bin-win-cpu-x64.zip'
+          curl.exe --fail --location --retry 2 --max-time 150 --silent --show-error 'https://github.com/ggml-org/llama.cpp/releases/download/b12898/llama-b12898-bin-win-cpu-x64.zip' --output $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne 'e0dd0ba5843d846f65bc7bcc3cc403153c4bb6a07ed51da601df119912dc79a4') { throw 'Provider archive hash mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $assetRoot 'server')
+          $ggufBase = 'https://huggingface.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF/resolve/1bc3c9f74ceafd4c8d4411cc9cf188bba3798f91'
+          foreach ($name in 'SmolVLM2-2.2B-Instruct-Q4_K_M.gguf', 'mmproj-SmolVLM2-2.2B-Instruct-f16.gguf') {
+            curl.exe --fail --location --retry 2 --max-time 150 --silent --show-error "$ggufBase/$name" --output (Join-Path $assetRoot $name)
+          }
+          Set-Location $sourceRoot
+          python -m pip install -e '.[test]'
+          python -m pip freeze --exclude-editable | Set-Content -Encoding utf8 (Join-Path $env:EVIDENCE_DIR 'dependencies.txt')
+      - name: Run preflight and bounded synthetic-image qualification
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $assetRoot = Join-Path $env:RUNNER_TEMP 'phase-e-provider-assets'
+          $server = @(Get-ChildItem -LiteralPath (Join-Path $assetRoot 'server') -Recurse -File -Filter 'llama-server.exe')
+          if ($server.Count -ne 1) { throw 'Expected a single pinned server executable.' }
+          $providerArgs = @('--server', $server[0].FullName,
+            '--model', (Join-Path $assetRoot 'SmolVLM2-2.2B-Instruct-Q4_K_M.gguf'),
+            '--projector', (Join-Path $assetRoot 'mmproj-SmolVLM2-2.2B-Instruct-f16.gguf'))
+          Set-Location (Join-Path $env:RUNNER_TEMP 'phase-e-accepted-source')
+          python -m scripts.verify_evaluator_provider @providerArgs --preflight-only --output (Join-Path $env:EVIDENCE_DIR 'preflight')
+          python -m scripts.verify_evaluator_provider @providerArgs --output (Join-Path $env:EVIDENCE_DIR 'qualification')
+      - name: Report the exact harness results
+        if: always()
+        shell: pwsh
+        run: |
+          "Harness commit: $env:ACCEPTED_COMMIT" | Add-Content $env:GITHUB_STEP_SUMMARY
+          foreach ($stage in 'preflight', 'qualification') {
+            $receipt = Join-Path $env:EVIDENCE_DIR "$stage/result.json"
+            if (Test-Path -LiteralPath $receipt) {
+              "## $stage" | Add-Content $env:GITHUB_STEP_SUMMARY
+              '```json' | Add-Content $env:GITHUB_STEP_SUMMARY
+              Get-Content -LiteralPath $receipt | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+              '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+            }
+          }
+      - name: Preserve complete evidence in the job log
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -LiteralPath (Join-Path $env:EVIDENCE_DIR 'run.json'))) { return }
+          $archive = Join-Path $env:RUNNER_TEMP 'phase-e-provider-evidence.zip'
+          Compress-Archive -Path (Join-Path $env:EVIDENCE_DIR '*') -DestinationPath $archive
+          $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes($archive))
+          "EVIDENCE_SHA256 $((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant())"
+          for ($offset = 0; $offset -lt $encoded.Length; $offset += 512) {
+            $length = [Math]::Min(512, $encoded.Length - $offset)
+            "EVIDENCE_PART $offset $($encoded.Substring($offset, $length))"
+          }
