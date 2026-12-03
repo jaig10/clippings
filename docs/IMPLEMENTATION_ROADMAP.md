@@ -5,8 +5,8 @@
 **Version:** 1.0.0  
 **Last updated:** 2026-12-03  
 **Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
-**Current accepted implementation:** Phase D, commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c`\
-**Next authorized phase:** Phase E — Comparison and evaluation
+**Current accepted implementation:** Phase E comparison and manual-review core, commit `2075220d6716d2e30a1562df7f1c354bba4f7e06`\
+**Next implementation authorization:** Pending independent acceptance of the initial-release scope amendment and separate authorization to proceed.
 
 ---
 
@@ -72,7 +72,7 @@ This roadmap does not supersede the LLD. The LLD remains authoritative for techn
 | Phase B2 | Asynchronous YouTube ingestion | **ACCEPTED**; commit `7cf56404b60a96fbde2159ac19e198a831c0f4a0` |
 | Phase C | Clips Kitty adapter | **ACCEPTED**; commit `26183b9461cef06ed7090d3249e19531d9831e99` |
 | Phase D | OpenShorts adapter | **ACCEPTED**; commit `da6f279a73c66ee33fb7a947f5f974bd5140d75c` |
-| Phase E | Comparison and evaluation | **CORE ACCEPTED** at `2075220d6716d2e30a1562df7f1c354bba4f7e06`; Windows provider smoke accepted at `6415c4063e4621342e044fcb98dd66373367cce2`; full phase pending human references, corpus freeze and held-out calibration |
+| Phase E | Comparison and optional manual/blind review | **CORE ACCEPTED** at `2075220d6716d2e30a1562df7f1c354bba4f7e06`. The initial-release scope amendment defers automatic scoring and ranking. Windows provider qualification is separate technical evidence accepted at `6415c4063e4621342e044fcb98dd66373367cce2`. |
 | Phase F | Optional SupoClip adapter | Not authorized |
 
 Phase A acceptance was based on independent source review of commit `45f42cbefaa6a37b83251114690b0e0cafe920bb`. The submitted Windows runtime evidence and 12-test result were reviewed as evidence; they were not represented as locally re-executed by the reviewer.
@@ -175,7 +175,7 @@ Phases must be completed in this order. A phase may be split into small internal
 
 ### Phase E — Comparison and evaluation
 
-**Objective:** Make the application useful for reviewing and comparing clips, not merely generating files.
+**Objective:** Let users generate, browse, play and compare clips, with optional manual and blind review.
 
 **Scope:**
 - Compare, Fallback and Shadow mode semantics from the LLD.
@@ -184,13 +184,13 @@ Phases must be completed in this order. A phase may be split into small internal
 - Clip browse/playback and comparison UI.
 - HTTP byte-range playback and path-confined media access.
 - Blind-review sessions with opaque clip identities and no engine-identity leakage.
-- Six-criterion editorial rubric and server-computed weighted score.
+- Optional manual evaluation with the six-criterion editorial rubric and a server-computed weighted score for complete submissions.
 - Engineering-performance summaries kept separate from editorial quality.
 - Evaluation persistence, including separate normal and blind contexts.
 
-**Automatic evaluation product requirement:** The intended product experience is that the system helps identify and rank promising clips automatically; users should not have to manually score every clip to discover candidates. The LLD currently defines the six-criterion rubric and manual evaluation workflow but does not fully specify an automated evaluator. Therefore, before implementing automated scoring, submit a focused implementation decision covering evaluator approach, required inputs (transcript and visual/audio evidence), output schema, prompt/model/provider configuration, cost/privacy implications, calibration and failure behaviour. Keep this decision within Phase E; do not restart the HLD/LLD approval cycle. Automatic scores must be presented as estimated editorial quality, not virality prediction. Human review remains optional feedback/quality control. Low scores must never delete technically valid clips or trigger technical fallback.
+**Deferred evaluator:** Automatic evaluator inference, editorial scores and clip ranking are outside the initial release. Preserve the reviewed evaluator design, provider smoke evidence, calibration tooling and corpus preparation for later work. Future ranking requires separate authorization and the existing gates for independent human references and adjudication, caption evidence, corpus and reference freeze, held-out inference and calibration. Calibration is pending. [Evaluator decision](PHASE_E_EVALUATOR_DECISION.md) · [Calibration preparation](PHASE_E_CALIBRATION_PREPARATION.md) · [Provider evidence](PHASE_E_WINDOWS_PROVIDER_EVIDENCE.md)
 
-**Acceptance gate:** End-to-end comparison preserves all technically valid outputs; the user can browse and play clips, compare candidates, and complete a blind review without identity leakage; evaluation scores are persisted and server-computed. Any automated evaluator included in the release must have its own validation evidence and clearly communicate uncertainty.
+**Initial-release acceptance gate:** End-to-end comparison preserves all technically valid outputs. Users can browse, play and compare clips without submitting evaluations. Optional blind review uses opaque identities until explicit reveal. Submitted manual reviews are persisted in separate normal and blind contexts, and the server computes the weighted score for complete reviews.
 
 ### Phase F — Optional SupoClip adapter
 
@@ -225,6 +225,7 @@ These rules apply to every phase:
 - Preserve raw engine outputs, logs and provenance when later engine phases begin.
 - Never discard a technically valid clip solely due to a low editorial score.
 - Never trigger Fallback because an output is editorially weak.
+- The initial release must leave automatic evaluator execution, automatic editorial scores and automatic clip ranking disabled.
 - Keep API request handlers responsive; long-running work belongs to the Runner.
 - Maintain the local-first/no-paid-subscription baseline. Any optional external model/API cost must be explicit and disabled/configurable by default.
 - Do not add YouTube publishing or Analytics functionality to the initial release.
@@ -303,8 +304,8 @@ The initial release is complete when:
 - All engine outputs use the shared normalization, validation and atomic publication pipeline.
 - Compare, Fallback and Shadow follow the LLD semantics and preserve partial successes.
 - Clip browsing, playback, comparison and blind review work without identity leakage.
-- Editorial and engineering evaluation remain separate; evaluation data is persisted.
-- Automatic editorial assessment is implemented only with a documented and validated Phase E decision; it does not claim to predict virality or discard valid clips.
+- Optional manual editorial reviews and engineering metrics remain separate. Persist submitted manual evaluations correctly.
+- Automatic editorial assessment and ranking are deferred. Future implementation requires separate authorization and the defined evaluator validation gates.
 - Logs, provenance, cancellation and failure diagnostics are usable.
 - The LLD Section 22 initial-release acceptance criteria are satisfied or any explicitly deferred item has a reviewed disposition.
 
@@ -312,15 +313,14 @@ Completion requires a final independent review of the integrated application. Ph
 
 ## 11. Immediate instruction
 
-**Phase E remains the authorized phase. Its comparison and human-review core is accepted at `2075220d6716d2e30a1562df7f1c354bba4f7e06`.**
+**Implementation remains paused. The Phase E comparison and optional manual/blind-review core is accepted at `2075220d6716d2e30a1562df7f1c354bba4f7e06`.**
 
 The implementation LLM must:
 
 1. Read `AGENTS.md`, `docs/HLD.md`, `docs/LLD.md` and the Phase E scope, and inspect the current repository and working tree.
 2. Confirm that HEAD contains the accepted Phase E core revision and verify the latest independent review decision.
-3. Complete the independent blind human references and caption verification for the source-disjoint corpus. Submit the corpus and references for independent review before freezing the held-out clips, references and rules. [Calibration preparation and Windows preflight](PHASE_E_CALIBRATION_PREPARATION.md)
-4. Obtain explicit authorization before running held-out model inference, then submit the held-out calibration evidence for independent review. Apply the approved resource threshold before every future model load. Obtain approval before implementing automatic scoring.
-5. Verify the remaining Phase E acceptance criteria and submit the exact commit with the required evidence. Phase F, publishing and analytics remain outside this phase.
+3. Submit this documentation-only amendment for independent review before advancing. Preserve the evaluator calibration and held-out gates for a later release. This amendment grants no authorization for evaluator implementation or inference.
+4. After independent acceptance and explicit authorization to resume, propose initial-release integration and final acceptance under Section 10. Phase F remains optional and requires a reviewed disposition if deferred. Publishing and Analytics remain outside the initial release.
 
 ---
 

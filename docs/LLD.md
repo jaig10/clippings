@@ -60,6 +60,7 @@ Do not introduce PostgreSQL, Redis, Celery, Kubernetes, distributed workers, a c
 
 - YouTube publishing and Analytics integration.
 - Automatic engine ranking or automatic routing based on historical scores.
+- Automatic evaluator inference, automatic editorial scoring and automatic clip ranking in the initial release.
 - Multi-user support.
 - Public remote access.
 - Distributed workers.
@@ -534,7 +535,7 @@ Invalid artifacts remain in execution evidence but are not exposed as playable v
 
 ## 5.6 Evaluation
 
-Evaluations must support more than one review context for a clip.
+Optional manual evaluations must support more than one review context for a clip. Clip generation, browsing and comparison are available without evaluations. The server calculates the weighted score for complete manual evaluations. This rubric is for human review in the initial release.
 
 Fields:
 
@@ -1876,7 +1877,7 @@ Use a simple configurable overlap threshold. Tune only after actual comparisons.
 
 ## 15.1 Editorial rubric
 
-Use the six criteria defined in Section 5.6.
+Use the six criteria defined in Section 5.6 for optional manual review. Automatic clip ranking is deferred to a later release. The initial release excludes automatic engine ranking and score-based routing.
 
 Weighted score is computed only when all six fields exist.
 
@@ -2305,11 +2306,11 @@ The shared clip pipeline must exist before engine adapters are integrated.
 - Shadow mode.
 - Candidate grouping.
 - Blind-review sessions.
-- Six-criterion evaluation.
+- Optional six-criterion manual evaluation.
 - HTTP byte-range playback.
 - Comparison UI.
 
-**Gate:** End-to-end comparison, output retention and blind evaluation work.
+**Initial-release gate:** End-to-end comparison, playback, valid output retention and optional manual and blind review work. Automatic evaluator inference, scoring and ranking are deferred. The [evaluator design](PHASE_E_EVALUATOR_DECISION.md), [provider qualification](PHASE_E_WINDOWS_PROVIDER_EVIDENCE.md) and [calibration protocol](PHASE_E_CALIBRATION_PREPARATION.md) remain available for the future evaluator release.
 
 ## Phase F — Optional SupoClip
 
@@ -2369,15 +2370,16 @@ Submit each major milestone for independent review before starting its dependent
 23. Playable clips pass FFprobe and full decode validation.
 24. FFmpeg validation has timeout and thread limits.
 25. Valid clips are retained regardless of editorial quality.
-26. User can browse/play clips and save manual evaluations.
-27. Weighted score is server-computed.
-28. Normal and blind evaluations do not overwrite one another.
+26. User can browse and play clips. Saving manual evaluations is supported and optional.
+27. The server computes the weighted score for every complete manual evaluation.
+28. Whenever normal or blind evaluations are submitted, they remain separate.
 29. Blind media access does not leak engine identity.
 30. Media serving is path-confined and supports byte ranges.
 31. Windows atomic publication has bounded retry behaviour.
 32. Storage and memory preflight run before heavyweight engine execution.
 33. Cancellation/shutdown reconcile owned child processes.
 34. Native local path requires no paid API, cloud subscription, PostgreSQL, Redis or distributed infrastructure.
+35. Automatic evaluator execution, automatic editorial scores and automatic clip ranking remain disabled in the initial release.
 
 ---
 
