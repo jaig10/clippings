@@ -902,12 +902,9 @@ Only reconcile automatically when the relationship is unambiguous. Otherwise ret
 
 Initial release:
 
-1. Browser upload.
-2. Controlled local-file registration.
-
-YouTube URL download through yt-dlp is deferred until a durable asynchronous ingestion workflow is implemented.
-
-Do not expose a misleading `POST /sources/youtube` endpoint in the initial release.
+1. Browser upload (`POST /api/v1/sources/upload`).
+2. Controlled local-file registration (`POST /api/v1/sources/register`).
+3. Durable asynchronous YouTube URL ingestion via Phase B2 (`POST /api/v1/sources/youtube`, single-Runner `source_ingestions` queue, and cancellation/reconciliation contracts in Section 5.2).
 
 ## 8.2 Browser upload
 
@@ -2393,17 +2390,17 @@ These are explicit verification items, not hidden assumptions.
 
 | Item | Required resolution | Gate |
 | --- | --- | --- |
-| Clips Kitty contract | Confirm exact start, health, task, poll, cancel, output and shutdown contract | Before Phase C adapter implementation |
-| OpenShorts patch provenance | Reconcile exact port commit, upstream base, patch and SHA-256 | Before Phase D |
-| Shared transcript support | Verify per-engine capability; preserve provenance | Before claiming equivalent transcript comparisons |
-| SupoClip remote contract | Confirm actual endpoint, auth, task and cancellation schema | Before remote adapter completion |
-| SQLite transaction implementation | Verify SQLAlchemy/pysqlite explicit transaction behaviour | Phase A |
-| Windows upload spooling | Verify streamed upload writes directly to D: | Phase A |
-| Windows process ownership | Verify Job Object cleanup for application-owned processes | Phase B and engine phases |
-| Blind review media | Verify opaque route does not expose engine identity or normal clip IDs | Phase E |
-| Resource thresholds | Adjust from actual workload observations | During implementation |
-| YouTube URL ingestion | Add durable asynchronous ingestion workflow | Future milestone |
-| Migration mechanism | Choose Alembic or versioned SQL runner | Phase A |
+| Clips Kitty contract | Resolved in Phase C (`26183b9461cef06ed7090d3249e19531d9831e99`, `8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672`) | Phase C (Accepted) |
+| OpenShorts patch provenance | Resolved in Phase D (`68b849467e093485d293cdbe86683aec53aa8be3`, `da6f279a73c66ee33fb7a947f5f974bd5140d75c`) | Phase D (Accepted) |
+| Shared transcript support | Record per-engine transcript provenance in initial release; cross-engine parity check preserved | Phase E / release |
+| SupoClip remote contract | Phase F `INTENTIONALLY_DEFERRED_FOR_INITIAL_RELEASE` (criterion 17 deferred with Phase F; criterion 16 verified absent) | Deferred beyond initial release |
+| SQLite transaction implementation | Resolved in Phase A/B (`BEGIN IMMEDIATE`, `busy_timeout`, `WAL`) | Phase A/B (Accepted) |
+| Windows upload spooling | Resolved in Phase A (direct D: `data/tmp` streaming) | Phase A (Accepted) |
+| Windows process ownership | Resolved in Phase B/C/D (`WindowsJob` kill-on-close + `processes.jsonl`) | Phase B-D (Accepted) |
+| Blind review media | Resolved in Phase E (`/media/blind-reviews/{session_id}/items/{opaque_label}`) | Phase E (Accepted) |
+| Resource thresholds | Enforced via `app/resources.py` preflight (`minimum_system_free_bytes`, `minimum_available_memory_bytes`, data reserve) | Release integration |
+| YouTube URL ingestion | Resolved in Phase B2 (`7cf56404b60a96fbde2159ac19e198a831c0f4a0`) | Phase B2 (Accepted) |
+| Migration mechanism | Resolved in Phase A-E (numbered SQL migrations `001`-`005` + `PRAGMA user_version`) | Phase A-E (Accepted) |
 
 The first four engine-specific gates must be resolved before the corresponding adapter is considered complete.
 

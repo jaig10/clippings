@@ -1,0 +1,390 @@
+{
+  "repo_commit": "e59f27c7f0d5ac339c82ee277554bd2e426fd24e",
+  "supoclip_absent_verified": true,
+  "criterion_17_status": "DEFERRED_WITH_PHASE_F",
+  "health": {
+    "status": "ok",
+    "database": "ok",
+    "schema_version": 5
+  },
+  "engines": [
+    {
+      "key": "clips_kitty",
+      "enabled": true
+    },
+    {
+      "key": "openshorts",
+      "enabled": true
+    },
+    {
+      "key": "fixture",
+      "enabled": true
+    }
+  ],
+  "registered_source": {
+    "id": "6d6f61c9-f429-4569-9c81-508cd25b6f9f",
+    "original_name": "sample-bridge.mp4",
+    "source_type": "local_file",
+    "sha256": "8c646876fa8660ab4e059bf49fccf8980bef9b99128ed3e7ebf785cc15ed6c0d",
+    "size_bytes": 10160080,
+    "duration_seconds": 84.833333,
+    "width": 640,
+    "height": 360,
+    "has_video": true,
+    "has_audio": true,
+    "frame_rate": 12.0,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "category": "educational",
+    "status": "READY",
+    "created_at": "2026-12-03T19:17:00.648662+00:00"
+  },
+  "strict_preflight_fallback": {
+    "job_id": "5a6962e8-9df6-493b-9a35-87125b3156db",
+    "status": "SUCCEEDED",
+    "executions": [
+      {
+        "id": "f28617a3-d678-48b8-ab9e-94159c9c1f5f",
+        "engine_key": "clips_kitty",
+        "role": "primary",
+        "status": "UNAVAILABLE",
+        "attempt_number": 1,
+        "sequence_number": 1,
+        "started_at": "2026-12-03T19:17:00.988087+00:00",
+        "finished_at": "2026-12-03T19:17:01.003803+00:00",
+        "failure_class": "RESOURCE_PREFLIGHT_FAILED",
+        "error_code": "RESOURCE_PREFLIGHT_FAILED",
+        "error_message": "Engine resource preflight failed: system_free_bytes=1768218624 (minimum 2147483648), available_memory_bytes=931123200 (minimum 1073741824).",
+        "process_exit_code": null,
+        "duration_seconds": 0.01600000000325963,
+        "engine_version": "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672",
+        "adapter_version": "1",
+        "transcript_source": null,
+        "transcript_sha256": null
+      },
+      {
+        "id": "bbc18626-2149-4ee9-80b7-fb1a05e64735",
+        "engine_key": "fixture",
+        "role": "fallback",
+        "status": "SUCCEEDED",
+        "attempt_number": 1,
+        "sequence_number": 2,
+        "started_at": "2026-12-03T19:17:01.004802+00:00",
+        "finished_at": "2026-12-03T19:17:13.433229+00:00",
+        "failure_class": null,
+        "error_code": null,
+        "error_message": null,
+        "process_exit_code": 0,
+        "duration_seconds": 12.437000000005355,
+        "engine_version": "controlled-fixture-1",
+        "adapter_version": "1",
+        "transcript_source": null,
+        "transcript_sha256": null
+      }
+    ],
+    "preflight_artifact": {
+      "observed": {
+        "system_free_bytes": 1768218624,
+        "data_free_bytes": 212472262656,
+        "available_memory_bytes": 931123200
+      },
+      "minimum": {
+        "system_free_bytes": 2147483648,
+        "data_free_bytes": 10737418240,
+        "available_memory_bytes": 1073741824
+      },
+      "unmet": [
+        "system_free_bytes",
+        "available_memory_bytes"
+      ]
+    }
+  },
+  "upload_checks": {
+    "outside_root_register_status": 403,
+    "dedup_upload_status": 200,
+    "dedup_same_source_id": true,
+    "fresh_upload_status": 201,
+    "fresh_upload_sha256": "1d734e74ac6589e1d2fb3cb4c91649ba1f15fb2f45c31c70424a408e71091aca"
+  },
+  "youtube_api_check": {
+    "yt_dlp_startup_verified": true,
+    "invalid_url_status": 422,
+    "queued_status": 202,
+    "cancel_status": 202,
+    "terminal_status": "CANCELLED"
+  },
+  "integrated_compare_job": {
+    "job": {
+      "id": "a375ecab-86b1-4405-8ef7-5dc03ea15bc7",
+      "source_id": "6d6f61c9-f429-4569-9c81-508cd25b6f9f",
+      "parent_job_id": null,
+      "mode": "compare",
+      "status": "SUCCEEDED",
+      "category_snapshot": "educational",
+      "primary_status": null,
+      "primary_finished_at": null,
+      "created_at": "2026-12-03T19:17:20.572437+00:00",
+      "started_at": "2026-12-03T19:17:21.469038+00:00",
+      "finished_at": "2026-12-03T19:22:04.376426+00:00",
+      "cancel_requested_at": null,
+      "cancelled_at": null,
+      "error_code": null,
+      "error_message": null,
+      "executions": [
+        {
+          "id": "ee45b14a-b850-429a-a923-df4c16655516",
+          "engine_key": "clips_kitty",
+          "role": "compare",
+          "status": "SUCCEEDED",
+          "attempt_number": 1,
+          "sequence_number": 1,
+          "started_at": "2026-12-03T19:17:21.469038+00:00",
+          "finished_at": "2026-12-03T19:20:17.077545+00:00",
+          "failure_class": null,
+          "error_code": null,
+          "error_message": null,
+          "process_exit_code": 0,
+          "duration_seconds": 175.61000000001513,
+          "engine_version": "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672",
+          "adapter_version": "1",
+          "transcript_source": null,
+          "transcript_sha256": null
+        },
+        {
+          "id": "80b346c7-88ce-4a63-8851-0569c7da26f6",
+          "engine_key": "openshorts",
+          "role": "compare",
+          "status": "SUCCEEDED",
+          "attempt_number": 1,
+          "sequence_number": 2,
+          "started_at": "2026-12-03T19:20:17.082316+00:00",
+          "finished_at": "2026-12-03T19:22:04.368924+00:00",
+          "failure_class": null,
+          "error_code": null,
+          "error_message": null,
+          "process_exit_code": 0,
+          "duration_seconds": 107.28099999998813,
+          "engine_version": "3200a8690526e22640950bb9ad450ee8e1263762",
+          "adapter_version": "1",
+          "transcript_source": "local_asr",
+          "transcript_sha256": "020d0213f5b4f10b307be6a0c81c9826a0c0a9de53d728ff4b55507763d7792e"
+        }
+      ]
+    },
+    "sequential_non_overlapping": true,
+    "clip_counts": {
+      "clips_kitty": 3,
+      "openshorts": 1
+    },
+    "clips": [
+      {
+        "clip_id": "e645e064-11c3-449c-a957-212659bcdf85",
+        "engine_key": "clips_kitty",
+        "sha256": "677e12c87c4f972b706e3c215c0706221df6f93cf347c96d6a8745d6633a5dba",
+        "size_bytes": 2711181,
+        "duration_seconds": 26.7,
+        "width": 1080,
+        "height": 1920,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "has_audio": true,
+        "validation_status": "VALID",
+        "http_download_sha256_match": true,
+        "http_range_206": "bytes 0-1023/2711181",
+        "ffprobe_streams": 2,
+        "ffmpeg_full_decode_exit_code": 0,
+        "ffmpeg_full_decode_stderr": ""
+      },
+      {
+        "clip_id": "a7b24c0f-13ff-418c-b391-eee0ea25cd8a",
+        "engine_key": "clips_kitty",
+        "sha256": "42da4c1792df2dbc7b240f6d6b273d727b7cc524594eeeb393967bdf1ceab5b2",
+        "size_bytes": 2932476,
+        "duration_seconds": 29.9,
+        "width": 1080,
+        "height": 1920,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "has_audio": true,
+        "validation_status": "VALID",
+        "http_download_sha256_match": true,
+        "http_range_206": "bytes 0-1023/2932476",
+        "ffprobe_streams": 2,
+        "ffmpeg_full_decode_exit_code": 0,
+        "ffmpeg_full_decode_stderr": ""
+      },
+      {
+        "clip_id": "20c6732f-f47d-4780-b397-44c6be42b3d0",
+        "engine_key": "clips_kitty",
+        "sha256": "4744425d497ffc6cb73a127ae20294c24cf52f615c22bb0d3a5328b03dbd9df8",
+        "size_bytes": 2861937,
+        "duration_seconds": 29.2,
+        "width": 1080,
+        "height": 1920,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "has_audio": true,
+        "validation_status": "VALID",
+        "http_download_sha256_match": true,
+        "http_range_206": "bytes 0-1023/2861937",
+        "ffprobe_streams": 2,
+        "ffmpeg_full_decode_exit_code": 0,
+        "ffmpeg_full_decode_stderr": ""
+      },
+      {
+        "clip_id": "b99c8b52-501b-4876-86b7-d5fc3f6b15b9",
+        "engine_key": "openshorts",
+        "sha256": "88e9c5d7bd31c8c94952ac3ad4c83a314569863d5749719d916bd07d9d23f42c",
+        "size_bytes": 8020266,
+        "duration_seconds": 25.1,
+        "width": 1080,
+        "height": 1920,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "has_audio": true,
+        "validation_status": "VALID",
+        "http_download_sha256_match": true,
+        "http_range_206": "bytes 0-1023/8020266",
+        "ffprobe_streams": 2,
+        "ffmpeg_full_decode_exit_code": 0,
+        "ffmpeg_full_decode_stderr": ""
+      }
+    ],
+    "provenance": {
+      "clips_kitty": {
+        "engine_key": "clips_kitty",
+        "expected_commit": "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672",
+        "finished_at": "2026-12-03T19:20:08.347755+00:00",
+        "health": {
+          "api_version": 1,
+          "app_version": "2.1.0",
+          "ok": true
+        },
+        "host": "127.0.0.1",
+        "job_id": 1,
+        "model_ownership": "runner_owned",
+        "port": 8765,
+        "service_ownership": "runner_owned",
+        "started_at": "2026-12-03T19:17:21.484951+00:00",
+        "terminal_status": "done",
+        "verified_commit": "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672",
+        "video_id": "local_7b8bbea6492a"
+      },
+      "openshorts": {
+        "media_path": "D:\\ai\\phase1-clippings-20261201\\ffmpeg-9.1-essentials_build\\bin;C:\\Windows\\System32;C:\\Windows",
+        "patch_sha256": "c2ad8bea34ac2458baf7b0c0be94de310d5ccd185e3ff549438f52c0e749eed6",
+        "port_commit": "3200a8690526e22640950bb9ad450ee8e1263762",
+        "port_tree": "1815f332f46ba32f700813d1d814d11831ed1c61",
+        "profile": "windows_cpu_local_mp4",
+        "provider_port": 52813,
+        "timeout_seconds": 420,
+        "transcript_mode": "local_asr",
+        "transcript_sha256": null
+      }
+    },
+    "resource_preflight_passed": {
+      "observed": {
+        "system_free_bytes": 1774018560,
+        "data_free_bytes": 212432683008,
+        "available_memory_bytes": 1074327552
+      },
+      "minimum": {
+        "system_free_bytes": 1073741824,
+        "data_free_bytes": 10737418240,
+        "available_memory_bytes": 536870912
+      },
+      "unmet": []
+    },
+    "process_journals": {
+      "clips_kitty": {
+        "present": true,
+        "entry_count": 18,
+        "started_count": 9,
+        "cleaned_count": 9,
+        "active_processes": 0
+      },
+      "openshorts": {
+        "present": true,
+        "entry_count": 6,
+        "started_count": 3,
+        "cleaned_count": 3,
+        "active_processes": 0
+      }
+    }
+  },
+  "candidate_groups_count": 1,
+  "shadow_job": {
+    "job_id": "bb949254-f194-4d13-970d-e555b1fca36e",
+    "status": "SUCCEEDED",
+    "primary_status": "SUCCEEDED",
+    "primary_finished_at": "2026-12-03T19:22:31.455559+00:00",
+    "executions": [
+      {
+        "id": "7515cd5e-aa22-4954-92ec-0ddb97682044",
+        "engine_key": "fixture",
+        "role": "primary",
+        "status": "SUCCEEDED",
+        "attempt_number": 1,
+        "sequence_number": 1,
+        "started_at": "2026-12-03T19:22:17.514172+00:00",
+        "finished_at": "2026-12-03T19:22:31.455559+00:00",
+        "failure_class": null,
+        "error_code": null,
+        "error_message": null,
+        "process_exit_code": 0,
+        "duration_seconds": 13.937999999994645,
+        "engine_version": "controlled-fixture-1",
+        "adapter_version": "1",
+        "transcript_source": null,
+        "transcript_sha256": null
+      },
+      {
+        "id": "091c3d42-395c-4ca2-8b42-6a8e3b86ecfb",
+        "engine_key": "clips_kitty",
+        "role": "shadow",
+        "status": "SUCCEEDED",
+        "attempt_number": 1,
+        "sequence_number": 2,
+        "started_at": "2026-12-03T19:22:31.461631+00:00",
+        "finished_at": "2026-12-03T19:26:07.763964+00:00",
+        "failure_class": null,
+        "error_code": null,
+        "error_message": null,
+        "process_exit_code": 0,
+        "duration_seconds": 216.2970000000205,
+        "engine_version": "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672",
+        "adapter_version": "1",
+        "transcript_source": null,
+        "transcript_sha256": null
+      }
+    ]
+  },
+  "evaluation_and_blind_review": {
+    "full_weighted_score": 7.6,
+    "partial_weighted_score": null,
+    "blind_session_id": "0f99a48e-0461-4221-b303-8e61e74702fb",
+    "active_no_identity_leakage": true,
+    "blind_range_206": true,
+    "normal_eval_preserved_across_blind_eval": true,
+    "revealed_engines": [
+      "clips_kitty",
+      "openshorts"
+    ],
+    "post_reveal_opaque_route_status": 404
+  },
+  "cancellation_check": {
+    "job_id": "64496b40-04b0-4e6d-99ce-df9394c8269e",
+    "status": "CANCELLED",
+    "published_clips": 0,
+    "process_journal": {
+      "present": true,
+      "entry_count": 1,
+      "started_count": 0,
+      "cleaned_count": 1,
+      "active_processes": 0
+    }
+  },
+  "sqlite_integrity_check": "ok",
+  "sqlite_schema_version": 5,
+  "restart_persistence_verified": true
+}
