@@ -69,7 +69,7 @@ The fixture copies at most 12 seconds of supported source streams using FFmpeg. 
 
 ## Run OpenShorts on native Windows
 
-Use a separately provisioned, clean checkout of the exact Phase 1B engine commit and a dedicated Python environment. The application verifies the commit, its parent and tree, the patch bytes, and the qualified model weights before each run. Provisioning requires the exact reviewed engine commit from the managed checkout. Applying the patch and making a new commit can reproduce the tree while producing a different commit ID. [OpenShorts provenance](docs/PHASE_D_PROVENANCE.md)
+Use a separate, clean OpenShorts checkout and a dedicated Python environment. The application verifies the exact port commit, its parent and tree, the patch bytes, and the qualified model weights before each run. Follow the reconstruction commands for the active Windows revision. [OpenShorts Windows provisioning](docs/OPENSHORTS_WINDOWS_DETAIL_SPANS.md)
 
 In your local settings file, enable `engines.openshorts` and set the absolute local paths shown in the [example settings](config/settings.example.yaml). Use the qualified Qwen GGUF, YOLO weights and local llama.cpp server. Map a source's exact SHA-256 to an external transcript JSON in `external_transcripts`, or configure the qualified faster-whisper model directory for sources with no supplied transcript. A configured external transcript that fails validation causes the job to fail. The adapter passes a verified private FFmpeg and FFprobe search path to the pinned launcher.
 

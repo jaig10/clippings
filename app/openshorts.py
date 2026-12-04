@@ -18,9 +18,9 @@ from .jobs import json_value
 from .processes import CleanupUnconfirmed, ProcessCancelled, start_owned_process
 
 BASE_COMMIT = "28be61e92f478393bf387108ba88b9c491bb66f2"
-PORT_COMMIT = "3200a8690526e22640950bb9ad450ee8e1263762"
-PORT_TREE = "1815f332f46ba32f700813d1d814d11831ed1c61"
-PATCH_DIGEST = "c2ad8bea34ac2458baf7b0c0be94de310d5ccd185e3ff549438f52c0e749eed6"
+PORT_COMMIT = "e0da345101a17072de566188f85ecf9b3142af5e"
+PORT_TREE = "7ceb511a2aecd8dee9affb6a862c8bb2cbbaec0d"
+PATCH_DIGEST = "9925b80c58b3013f64259af677cf915e656137c2abab11539b497f9d6d5deb16"
 MODEL_DIGESTS = {
     "llama_model_path": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
     "yolo_model_path": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
