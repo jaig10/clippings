@@ -1,0 +1,515 @@
+From da6c0b64056133236104c42b86320319bf917833 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Fri, 4 Dec 2026 19:18:48 +0530
+Subject: [PATCH] Add bounded Windows transcript candidate selection
+
+---
+ analysis/candidate_selection.py           | 149 ++++++++++++++++++++++
+ analysis/fusion.py                        |  17 +++
+ analysis/highlights.py                    |   4 +
+ core/pipeline.py                          |  11 ++
+ llm/ollama_backend.py                     |  26 ++++
+ llm/selection_http.py                     |  58 +++++++++
+ tests/test_windows_candidate_selection.py | 113 ++++++++++++++++
+ 7 files changed, 378 insertions(+)
+ create mode 100644 analysis/candidate_selection.py
+ create mode 100644 llm/selection_http.py
+ create mode 100644 tests/test_windows_candidate_selection.py
+
+diff --git a/analysis/candidate_selection.py b/analysis/candidate_selection.py
+new file mode 100644
+index 0000000..f7407f4
+--- /dev/null
++++ b/analysis/candidate_selection.py
+@@ -0,0 +1,149 @@
++"""Request-local transcript choices for the managed Windows selection profile."""
++
++import json
++import math
++import time
++
++from core import cancel, progress
++from core.models import ClipCandidate
++
++MAX_REQUESTS = 12
++STAGE_SECONDS = 360
++SLICE_SECONDS = 90
++COMPLETION_LIMIT = 64
++
++
++def remaining_seconds(deadline):
++    remaining = deadline - time.monotonic()
++    if remaining <= 0:
++        raise TimeoutError("selection_budget_exhausted")
++    return remaining
++
++
++def span_in_bounds(span, bounds, source_duration, min_duration, max_duration):
++    start, end = span
++    return (all(math.isfinite(value) for value in (start, end, *bounds, source_duration))
++            and 0 <= bounds[0] <= start < end <= bounds[1] <= source_duration
++            and min_duration <= end - start <= max_duration)
++
++
++def plan_slices(segments, source_duration, min_duration, max_duration, deadline):
++    chunks = []
++    previous_start = 0.0
++    for segment in segments:
++        cancel.check_active()
++        remaining_seconds(deadline)
++        if (not math.isfinite(segment.start) or not math.isfinite(segment.end)
++                or not previous_start <= segment.start < segment.end <= source_duration):
++            raise ValueError("selection_invalid_transcript_bounds")
++        previous_start = segment.start
++        if segment.end - segment.start > SLICE_SECONDS:
++            raise ValueError("selection_segment_exceeds_slice_budget")
++        if not chunks or segment.end - chunks[-1][0].start > SLICE_SECONDS:
++            chunks.append([])
++        chunks[-1].append(segment)
++
++    slices = []
++    request_count = 0
++    for chunk in chunks:
++        bounds = chunk[0].start, max(segment.end for segment in chunk)
++        possible = []
++        for index, segment in enumerate(chunk):
++            remaining_seconds(deadline)
++            ends = (
++                tail.end for tail in chunk[index:]
++                if min_duration <= tail.end - segment.start <= max_duration
++            )
++            end = min(ends, key=lambda value: (abs(value - segment.start - 27), value),
++                      default=None)
++            if end is not None:
++                span = segment.start, end
++                if span not in possible:
++                    possible.append(span)
++        if not possible:
++            slices.append((chunk, bounds, {}))
++            continue
++        if request_count == MAX_REQUESTS:
++            raise ValueError("selection_budget_exhausted")
++        request_count += 1
++        count = min(8, len(possible))
++        indexes = (round(k * (len(possible) - 1) / (count - 1)) for k in range(count)) if count > 1 else [0]
++        maps = {
++            f"r{request_count:02d}-s{choice:02d}": possible[index]
++            for choice, index in enumerate(indexes, 1)
++        }
++        slices.append((chunk, bounds, maps))
++    return slices
++
++
++def _unique_fields(pairs):
++    fields = {}
++    for key, value in pairs:
++        if key in fields:
++            raise ValueError("selection_duplicate_field")
++        fields[key] = value
++    return fields
++
++
++def resolve_choice(answer, spans, bounds, source_duration, min_duration, max_duration):
++    finish = answer.get("finish_reason")
++    used = answer.get("eval_count")
++    prompted = answer.get("prompt_eval_count")
++    if (type(used) is not int or used < 0 or type(prompted) is not int or prompted < 0
++            or answer.get("completion_limit") != COMPLETION_LIMIT):
++        raise ValueError("selection_provider_contract_error")
++    if finish == "length" or used >= COMPLETION_LIMIT:
++        raise ValueError("selection_completion_limit")
++    if finish != "stop":
++        raise ValueError("selection_provider_contract_error")
++
++    try:
++        choice = json.loads(answer.get("response"), object_pairs_hook=_unique_fields)
++    except (json.JSONDecodeError, TypeError) as exc:
++        raise ValueError("selection_malformed_response") from exc
++    if not isinstance(choice, dict) or choice.keys() != {"selection"} or not isinstance(choice["selection"], str):
++        raise ValueError("selection_malformed_response")
++    key = choice["selection"]
++    if key == "none":
++        return None
++    if key not in spans:
++        raise ValueError("selection_unknown_id")
++    span = spans[key]
++    if not span_in_bounds(span, bounds, source_duration, min_duration, max_duration):
++        raise ValueError("selection_invalid_resolved_bounds")
++    return ClipCandidate(start=span[0], end=span[1], score=50)
++
++
++def find_candidates(segments, llm, source_duration, min_duration, max_duration):
++    deadline = time.monotonic() + STAGE_SECONDS
++    if not math.isfinite(source_duration) or source_duration <= 0:
++        raise ValueError("selection_invalid_source_duration")
++    plan = plan_slices(segments, source_duration, min_duration, max_duration, deadline)
++    candidates = []
++    for index, (chunk, bounds, spans) in enumerate(plan, 1):
++        cancel.check_active()
++        remaining_seconds(deadline)
++        progress.emit(stage="analyze", current=index, total=len(plan))
++        if not spans:
++            print(f"  Candidate selection {index}/{len(plan)}: segments={len(chunk)}, no_valid_offers")
++            continue
++        transcript = "\n".join(f"[{row.start:.2f}–{row.end:.2f}] {row.text}" for row in chunk)
++        choices = "\n".join(f"{key}: {start:.2f}–{end:.2f} s" for key, (start, end) in spans.items())
++        prompt = (
++            "Choose one listed span that makes a coherent standalone short with setup and payoff. "
++            "Use evidence from the transcript below. Return one JSON object using the selection field. "
++            "Choose none when the listed spans do not contain a suitable moment.\n"
++            f"Selectable spans:\n{choices}\n\nTranscript:\n{transcript}"
++        )
++        answer = llm.select_candidate(prompt, list(spans), deadline)
++        remaining_seconds(deadline)
++        candidate = resolve_choice(answer, spans, bounds, source_duration, min_duration, max_duration)
++        print(f"  Candidate selection {index}/{len(plan)}: "
++              f"segments={len(chunk)}, finish={answer['finish_reason']}, "
++              f"prompt_tokens={answer['prompt_eval_count']}, completion_tokens={answer['eval_count']}, "
++              f"slice={bounds}, choice={json.loads(answer['response'])['selection']}, "
++              f"resolved={(candidate.start, candidate.end) if candidate else None}")
++        if candidate is not None:
++            candidates.append(candidate)
++    remaining_seconds(deadline)
++    return candidates
+diff --git a/analysis/fusion.py b/analysis/fusion.py
+index 45b94bb..28e63f4 100644
+--- a/analysis/fusion.py
++++ b/analysis/fusion.py
+@@ -65,6 +65,7 @@ def find_clips(
+     chat=None,  # analysis.chat_moments.ChatSignal: what chat's reactions mark
+     sounds=None,  # analysis.game_audio.GameSounds: what the game's own sound marks
+     intent=None,  # analysis.intent.ClipIntent: the person's direction; only ever adds
++    candidate_id_source_duration: float | None = None,
+     sport=None,  # sports.core.profile.SportProfile: a match, scored for its moments (sports/)
+ ) -> tuple[list[ClipCandidate], list[Rejection]]:
+     clips_cfg = config["clips"]
+@@ -163,6 +164,9 @@ def find_clips(
+               f"{len(sounds.events) if sounds is not None else 0} game sound(s), "
+               f"{len(voice_events)} voice jump(s)")
+ 
++    if gaming is not None or sport is not None:
++        candidate_id_source_duration = None
++
+     # ---- 2. candidate pools ---------------------------------------------
+     candidates, _ = highlights.find_highlights(
+         segments, llm,
+@@ -179,7 +183,20 @@ def find_clips(
+         events=events,
+         **({"guidance": guidance, "events_title": events_title} if gaming is not None else {}),
+         **({"selection": 2} if selection == 2 else {}),
++        **({"candidate_id_source_duration": candidate_id_source_duration}
++           if candidate_id_source_duration is not None else {}),
+     )
++    if candidate_id_source_duration is not None:
++        from analysis.candidate_selection import span_in_bounds
++
++        for candidate in candidates:
++            if not span_in_bounds(
++                (candidate.start, candidate.end),
++                (0, candidate_id_source_duration), candidate_id_source_duration,
++                clips_cfg["min_duration"], clips_cfg["max_duration"],
++            ):
++                raise ValueError("selection_invalid_fusion_bounds")
++
+ 
+     # Candidate windows from signal peaks — detected PER MODALITY, not just
+     # their mean. Averaging audio+visual hides content that is strong in only
+diff --git a/analysis/highlights.py b/analysis/highlights.py
+index 709256a..1b8e829 100644
+--- a/analysis/highlights.py
++++ b/analysis/highlights.py
+@@ -22,6 +22,7 @@ import re
+ from difflib import SequenceMatcher
+ from pathlib import Path
+ 
++from analysis.candidate_selection import find_candidates
+ from core import cancel, progress
+ from core.models import ClipCandidate, Rejection, Segment
+ from llm.base import LLMBackend, generate_json
+@@ -131,6 +132,7 @@ def find_highlights(
+     events: list[tuple[float, str]] | None = None,
+     guidance="",  # str, or (start, end) -> str for the part of the video a chunk covers
+     events_title: str | None = None,
++    candidate_id_source_duration: float | None = None,
+     selection: int = 1,  # scoring.selection; 2: start_rules for the picks (analysis/fusion.py says)
+ ) -> tuple[list[ClipCandidate], list[Rejection]]:
+     """Returns (selected clips, rejected candidates with reasons).
+@@ -139,6 +141,8 @@ def find_highlights(
+     instruction for one kind of video (the gaming profile's, analysis/gaming.py);
+     empty, the prompt is exactly the standard one. `selection` 2 fits each
+     pick with start_rules; 1, the default, fits them as always."""
++    if candidate_id_source_duration is not None:
++        return find_candidates(segments, llm, candidate_id_source_duration, min_duration, max_duration), []
+     if not segments:
+         return [], []
+ 
+diff --git a/core/pipeline.py b/core/pipeline.py
+index b3bd6da..1a18aa3 100644
+--- a/core/pipeline.py
++++ b/core/pipeline.py
+@@ -9,6 +9,7 @@ reprocessed, and the clips table's UNIQUE constraint blocks duplicates.
+ 
+ import json
+ import math
++import os
+ import re
+ import threading
+ from pathlib import Path
+@@ -559,6 +560,14 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
+             )
+     else:
+         intent = clip_direction(config, llm, video.duration)
++        candidate_id_duration = None
++        source_duration = os.environ.get("CLIPS_STUDIO_CANDIDATE_ID_SOURCE_DURATION")
++        if (source_duration is not None and not modes.is_vertical_live(config)
++                and not modes.is_gaming(config) and not modes.gaming_scoring(config)
++                and not modes.sport(config)):
++            if not callable(getattr(llm, "select_candidate", None)):
++                raise ValueError("selection_managed_provider_required")
++            candidate_id_duration = float(source_duration)
+         candidates, rejections = find_clips(
+             video.path, segments, llm, find_config,
+             signals=signals_out.get("signals"),
+@@ -571,6 +580,8 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
+             **({"sport": sport_profile, "chat": chat, "sounds": sounds}
+                if sport_profile is not None else {}),
+             **({"intent": intent} if intent is not None else {}),
++            **({"candidate_id_source_duration": candidate_id_duration}
++               if candidate_id_duration is not None else {}),
+         )
+         candidates = _refine_windows(sport_profile, candidates, video, segments, config)
+     step_report = []
+diff --git a/llm/ollama_backend.py b/llm/ollama_backend.py
+index e431948..8bf7f84 100644
+--- a/llm/ollama_backend.py
++++ b/llm/ollama_backend.py
+@@ -1,6 +1,7 @@
+ """Ollama backend — serves Gemma, Llama, and any other model Ollama hosts."""
+ 
+ import base64
++import http.client
+ import time
+ 
+ import requests
+@@ -8,6 +9,7 @@ import requests
+ from llm.base import LLMBackend
+ from llm.manager import RECOMMENDATIONS, missing_model
+ from llm.providers.base import LLMError
++from llm.selection_http import post_json
+ 
+ # The models setup installs that cannot think, run against real streams with the
+ # request below exactly as it is. Handling reasoning models must not change what
+@@ -80,6 +82,30 @@ class OllamaBackend(LLMBackend):
+         self._limit_reasoning(payload)
+         return self._answer(payload)
+ 
++    def select_candidate(self, prompt: str, ids: list[str], deadline: float) -> dict:
++        remaining = deadline - time.monotonic()
++        if remaining <= 0:
++            raise TimeoutError("selection_budget_exhausted")
++        payload = {
++            "model": self.model,
++            "prompt": prompt,
++            "stream": False,
++            "candidate_selection": {"ids": ids, "deadline": deadline, "remaining_seconds": remaining},
++        }
++        try:
++            status, answer = post_json(f"{self.host}/api/generate", payload, deadline)
++        except TimeoutError:
++            raise
++        except (OSError, http.client.HTTPException, ValueError) as exc:
++            raise ValueError("selection_bridge_transport_error") from exc
++        if status == 504:
++            raise TimeoutError("selection_budget_exhausted")
++        if not isinstance(answer, dict):
++            raise ValueError("selection_provider_contract_error")
++        if status != 200:
++            raise ValueError(answer.get("error", "selection_bridge_error"))
++        return answer
++
+     def sees_images(self) -> bool:
+         """Gemma 3 and Gemma 4 can (Ollama says "vision"); gemma:7b can't."""
+         return "vision" in self._capabilities()
+diff --git a/llm/selection_http.py b/llm/selection_http.py
+new file mode 100644
+index 0000000..4895c12
+--- /dev/null
++++ b/llm/selection_http.py
+@@ -0,0 +1,58 @@
++"""Absolute-deadline HTTP for the managed IPv4 loopback selection path."""
++import http.client
++import json
++import socket
++import threading
++import time
++from urllib.parse import urlsplit
++
++
++def post_json(url, payload, deadline):
++    endpoint = urlsplit(url)
++    if (endpoint.scheme != "http" or endpoint.hostname not in {"127.0.0.1", "localhost"}
++            or endpoint.username is not None or endpoint.port is None):
++        raise ValueError("Structured selection requires an explicit loopback HTTP port.")
++    remaining = deadline - time.monotonic()
++    if remaining <= 0:
++        raise TimeoutError("selection_budget_exhausted")
++
++    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
++        def interrupt():
++            # shutdown also interrupts a read through HTTPResponse's socket file.
++            try:
++                sock.shutdown(socket.SHUT_RDWR)
++            except OSError:
++                pass
++            sock.close()
++
++        class LoopbackConnection(http.client.HTTPConnection):
++            def connect(self):
++                sock.settimeout(self.timeout)
++                sock.connect(("127.0.0.1", self.port))
++                self.sock = sock
++
++        connection = LoopbackConnection(endpoint.hostname, endpoint.port, timeout=remaining)
++        timer = threading.Timer(remaining, interrupt)
++        timer.daemon = True
++        timer.start()
++        try:
++            connection.request(
++                "POST", endpoint.path or "/", json.dumps(payload).encode("utf-8"),
++                {"Content-Type": "application/json", "Connection": "close"},
++            )
++            with connection.getresponse() as response:
++                raw = response.read(65537)
++                if len(raw) > 65536:
++                    raise ValueError("Oversized structured response.")
++                result = response.status, json.loads(raw)
++            if time.monotonic() >= deadline:
++                raise TimeoutError("selection_budget_exhausted")
++            return result
++        except (OSError, http.client.HTTPException, ValueError) as exc:
++            if time.monotonic() >= deadline:
++                raise TimeoutError("selection_budget_exhausted") from exc
++            raise
++        finally:
++            timer.cancel()
++            connection.close()
++            timer.join()
+diff --git a/tests/test_windows_candidate_selection.py b/tests/test_windows_candidate_selection.py
+new file mode 100644
+index 0000000..4c82676
+--- /dev/null
++++ b/tests/test_windows_candidate_selection.py
+@@ -0,0 +1,113 @@
++import json
++import time
++
++import pytest
++
++from analysis.candidate_selection import find_candidates, plan_slices, resolve_choice
++from core.models import Segment
++
++
++def envelope(response, finish="stop", used=15):
++    return dict(response=response, finish_reason=finish, eval_count=used,
++                prompt_eval_count=100, completion_limit=64)
++
++
++BOUNDS = (10.0, 52.0)
++SPANS = {"r01-s01": (12.25, 38.5)}
++
++
++@pytest.mark.parametrize("response,finish,used,spans,error", [
++    ('{"selection":"r01-s01"}', "stop", 15, SPANS, None),
++    ('{"selection":"none"}', "stop", 15, SPANS, None),
++    ('{"selection":"r01-s02"}', "stop", 15, SPANS, "unknown_id"),
++    ('{"selection":"r02-s01"}', "stop", 15, SPANS, "unknown_id"),
++    ('{"selection":"none","selection":"r01-s01"}', "stop", 15, SPANS, "duplicate_field"),
++    ('{"selection":"r01-s01","start":12.25}', "stop", 15, SPANS, "malformed_response"),
++    ('{}', "stop", 15, SPANS, "malformed_response"),
++    ('{"selection":["r01-s01","r01-s01"]}', "stop", 15, SPANS, "malformed_response"),
++    ('{"selection":1}', "stop", 15, SPANS, "malformed_response"),
++    ('{"selection":', "stop", 15, SPANS, "malformed_response"),
++    ('{"selection":"r01-s01"}', "length", 15, SPANS, "completion_limit"),
++    ('{"selection":"r01-s01"}', "stop", 64, SPANS, "completion_limit"),
++    ('{"selection":"r01-s01"}', "stop", 15, {"r01-s01": (9.0, 34.0)}, "invalid_resolved_bounds"),
++    ('{"selection":"r01-s01"}', "stop", 15, {"r01-s01": (12.25, 15.0)}, "invalid_resolved_bounds"),
++])
++def test_resolver(response, finish, used, spans, error):
++    answer = envelope(response, finish, used)
++    if error:
++        with pytest.raises(ValueError, match=error):
++            resolve_choice(answer, spans, BOUNDS, 60, 10, 60)
++    else:
++        candidate = resolve_choice(answer, spans, BOUNDS, 60, 10, 60)
++        if json.loads(response)["selection"] == "none":
++            assert candidate is None
++        else:
++            assert (candidate.start, candidate.end) == SPANS["r01-s01"]
++            assert (candidate.score, candidate.engagement, candidate.hook, candidate.reason, candidate.source) == (
++                50, None, "", "", "transcript")
++
++
++def test_source_bounds_are_checked_independently_of_the_slice():
++    with pytest.raises(ValueError, match="invalid_resolved_bounds"):
++        resolve_choice(envelope('{"selection":"r01-s01"}'), SPANS, (10, 61), 60, 10, 60)
++
++
++def test_plans_cover_transcript_and_fail_before_calls():
++    segments = [Segment(i, i + 5, str(i)) for i in range(0, 200, 5)]
++    deadline = time.monotonic() + 10
++    plan = plan_slices(segments, 200, 10, 60, deadline)
++    assert [segment for chunk, _, _ in plan for segment in chunk] == segments
++    assert plan == plan_slices(segments, 200, 10, 60, deadline)
++    assert all(len(spans) <= 8 and hi - lo <= 90 for _, (lo, hi), spans in plan)
++    assert plan_slices([Segment(0, 1, "too short")], 60, 10, 60, deadline)[0][2] == {}
++    with pytest.raises(ValueError, match="invalid_transcript_bounds"):
++        plan_slices(segments, 199, 10, 60, deadline)
++
++    long = [Segment(i, i + 20, str(i)) for i in range(0, 1300, 100)]
++    with pytest.raises(ValueError, match="selection_budget_exhausted"):
++        find_candidates(long, object(), 1300, 10, 60)
++
++
++def test_incomplete_response_does_not_retry_or_use_numeric_generation():
++    class Model:
++        def __init__(self):
++            self.calls = []
++
++        def select_candidate(self, prompt, ids, deadline):
++            self.calls.append(ids)
++            return envelope('{"selection":', "length", 64)
++
++    model = Model()
++    with pytest.raises(ValueError, match="selection_completion_limit"):
++        find_candidates([Segment(0, 22, "fixture")], model, 60, 10, 60)
++    assert model.calls == [["r01-s01"]]
++
++
++def test_fusion_keeps_exact_bounds_and_applies_threshold():
++    np = pytest.importorskip("numpy")
++    pytest.importorskip("cv2")
++    from analysis import fusion
++
++    class Model:
++        def select_candidate(self, prompt, ids, deadline):
++            return envelope(json.dumps({"selection": ids[0]}))
++
++    config = {
++        "clips": {"min_duration": 10, "max_duration": 60, "min_score": 0},
++        "analysis": {"chunk_seconds": 600, "chunk_overlap_seconds": 30,
++                     "long_video_threshold_seconds": 3600, "max_overlap": 0.4,
++                     "max_text_similarity": 0.7, "max_segment_reuse": 0.4},
++        "scoring": {"rerank_pool": 0},
++        "tracking": {"detector": "yolov8n-pose.pt"},
++    }
++    segments = [Segment(12.25, 38.5, "selected transcript sentence")]
++    signals = ({"spike": np.zeros(60)}, {"motion": np.zeros(60)})
++    args = ("fixture.mp4", segments, Model(), config)
++    opts = dict(signals=signals, measure_reaction=False, candidate_id_source_duration=60)
++    kept, _ = fusion.find_clips(*args, **opts)
++    assert [(c.start, c.end) for c in kept] == [(12.25, 38.5)]
++    assert kept[0].subscores["text"] == kept[0].subscores["engagement"] == 50
++    config["clips"]["min_score"] = 100
++    kept, rejected = fusion.find_clips(*args, **opts)
++    assert not kept
++    assert rejected[0].reason == "below_min_score"

@@ -1,6 +1,7 @@
 from contextlib import ExitStack
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import socket
@@ -17,6 +18,8 @@ from .jobs import json_value, utc_stamp
 from .processes import ProcessCancelled, start_owned_process
 
 LOG = logging.getLogger("clippings.clips_kitty")
+CANDIDATE_ID_COMMIT = "da6c0b64056133236104c42b86320319bf917833"
+CANDIDATE_ID_DURATION_ENV = "CLIPS_STUDIO_CANDIDATE_ID_SOURCE_DURATION"
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _CLOUD_KEYS = (
     "GOOGLE_API_KEY",
@@ -98,14 +101,15 @@ def verify_clips_kitty_settings(settings) -> str:
     if not cfg.enabled:
         raise IntakeError("UNAVAILABLE", "Clips Kitty is not enabled on this server.", 422)
     if cfg.manage_service:
-        if cfg.repo_dir is None or cfg.python_path is None:
+        repo_dir, expected_commit = _effective_checkout(cfg)
+        if repo_dir is None or cfg.python_path is None:
             raise IntakeError("UNAVAILABLE", "Clips Kitty checkout or Python interpreter is not configured.", 422)
         if not local_absolute(cfg.python_path) or not cfg.python_path.is_file():
             raise IntakeError("UNAVAILABLE", "Clips Kitty Python interpreter is unavailable.", 422)
-        config_file = cfg.config_path or (cfg.repo_dir / "config" / "settings.yaml")
+        config_file = cfg.config_path or (repo_dir / "config" / "settings.yaml")
         if not local_absolute(config_file) or not config_file.is_file():
             raise IntakeError("UNAVAILABLE", "Clips Kitty configuration file was not found.", 422)
-        verified_commit = _verify_checkout_commit(cfg.repo_dir, cfg.expected_commit, cfg.verify_commit)
+        verified_commit = _verify_checkout_commit(repo_dir, expected_commit, cfg.verify_commit)
     else:
         if not cfg.allow_external_service:
             raise IntakeError("UNAVAILABLE", "Clips Kitty has both managed and external service disabled.", 422)
@@ -123,16 +127,24 @@ def verify_clips_kitty_settings(settings) -> str:
     return verified_commit
 
 
+def _effective_checkout(cfg) -> tuple[Path | None, str]:
+    if cfg.candidate_id_selection:
+        return cfg.candidate_id_repo_dir, CANDIDATE_ID_COMMIT
+    return cfg.repo_dir, cfg.expected_commit
+
+
 def build_clips_kitty_snapshot(settings, verified_commit: str) -> dict:
     cfg = settings.engines.clips_kitty
-    config_file = cfg.config_path or (cfg.repo_dir / "config" / "settings.yaml" if cfg.repo_dir else None)
+    repo_dir, expected_commit = _effective_checkout(cfg)
+    config_file = cfg.config_path or (repo_dir / "config" / "settings.yaml" if repo_dir else None)
     return {
-        "expected_commit": cfg.expected_commit,
+        "expected_commit": expected_commit,
+        "candidate_id_selection": cfg.candidate_id_selection,
         "verified_commit": verified_commit,
         "verify_commit": cfg.verify_commit,
         "host": cfg.host,
         "port": cfg.port,
-        "repo_dir": str(cfg.repo_dir) if cfg.repo_dir else None,
+        "repo_dir": str(repo_dir) if repo_dir else None,
         "python_path": str(cfg.python_path) if cfg.python_path else None,
         "config_path": str(config_file) if config_file else None,
         "manage_service": cfg.manage_service,
@@ -185,8 +197,11 @@ def _write_provenance(path: Path, provenance: dict, storage):
     storage.retry(lambda: os.replace(pending, path))
 
 
-def _engine_env(snapshot: dict, ollama_url: str, kitty_data: Path) -> dict[str, str]:
+def _engine_env(snapshot: dict, ollama_url: str, kitty_data: Path, source_duration=None) -> dict[str, str]:
     env = os.environ.copy()
+    env.pop(CANDIDATE_ID_DURATION_ENV, None)
+    if source_duration is not None:
+        env[CANDIDATE_ID_DURATION_ENV] = str(source_duration)
     for key in _CLOUD_KEYS:
         env.pop(key, None)
     ffmpeg_dir = str(Path(snapshot["ffmpeg_path"]).parent)
@@ -279,9 +294,11 @@ def produce_clips_kitty(
     base = f"http://{host}:{port}"
     kitty_data = raw / "kitty_data"
     kitty_data.mkdir(exist_ok=True)
+    candidate_id_selection = snapshot.get("candidate_id_selection", False)
     provenance_path = raw / "provenance.json"
     provenance = {
         "engine_key": "clips_kitty",
+        "candidate_id_selection": candidate_id_selection,
         "expected_commit": snapshot["expected_commit"],
         "verified_commit": snapshot["verified_commit"],
         "host": host,
@@ -297,6 +314,20 @@ def produce_clips_kitty(
     source_file = (storage.root / source["stored_path"]).resolve(strict=True)
     if not source_file.is_relative_to(storage.sources) or not source_file.is_file():
         raise IntakeError("STORAGE_ERROR", "Registered source file is unavailable.", 500)
+
+    source_duration = None
+    if candidate_id_selection:
+        if not (
+            os.name == "nt" and snapshot["manage_service"] and snapshot["manage_model_server"]
+            and snapshot["verify_commit"] and snapshot.get("repo_dir")
+            and not snapshot["allow_external_service"] and not snapshot["allow_external_model_server"]
+            and snapshot["expected_commit"] == snapshot["verified_commit"] == CANDIDATE_ID_COMMIT
+        ):
+            raise IntakeError("UNAVAILABLE", "Clips Kitty candidate selection snapshot is inconsistent.", 422)
+        source_duration = source.get("duration_seconds")
+        if (source_file.suffix.lower() != ".mp4" or type(source_duration) not in (int, float)
+                or not math.isfinite(source_duration) or source_duration <= 0):
+            raise IntakeError("INPUT_REJECTED", "Clips Kitty candidate selection requires a probed local MP4.", 422)
 
     if snapshot["manage_service"] and snapshot.get("repo_dir"):
         _verify_checkout_commit(Path(snapshot["repo_dir"]), snapshot["expected_commit"], bool(snapshot["verify_commit"]))
@@ -358,6 +389,8 @@ def produce_clips_kitty(
                     "--upstream", f"http://127.0.0.1:{llama_port}/v1/chat/completions",
                     "--model", snapshot["llama_model_alias"],
                 ]
+                if candidate_id_selection:
+                    bridge_cmd.append("--candidate-id-selection")
                 bridge_proc = stack.enter_context(start_owned_process(
                     bridge_cmd, logs, "ollama_bridge", token, grace, assert_owner,
                     cwd=Path(__file__).resolve().parents[1],
@@ -401,7 +434,7 @@ def produce_clips_kitty(
         else:
             if not snapshot["manage_service"]:
                 raise IntakeError("UNAVAILABLE", "External Clips Kitty service is not running.", 422)
-            env = _engine_env(snapshot, ollama_url, kitty_data)
+            env = _engine_env(snapshot, ollama_url, kitty_data, source_duration)
             kitty_cmd = [
                 snapshot["python_path"],
                 "main.py",

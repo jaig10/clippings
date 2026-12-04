@@ -75,6 +75,8 @@ class ClipsKittySettings(Section):
     host: Literal["127.0.0.1"] = "127.0.0.1"
     port: int = Field(default=8765, ge=1, le=65535)
     repo_dir: Path | None = None
+    candidate_id_selection: bool = False
+    candidate_id_repo_dir: Path | None = None
     python_path: Path | None = None
     config_path: Path | None = None
     expected_commit: str = "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672"
@@ -107,6 +109,18 @@ class ClipsKittySettings(Section):
         self.ollama_host = f"http://{parsed.hostname}:{parsed.port}"
         if not re.fullmatch(r"[0-9a-f]{40}", self.expected_commit):
             raise ValueError("Clips Kitty expected_commit must be a 40-character lowercase SHA-1 hash.")
+        candidate_checkout = self.candidate_id_repo_dir
+        if self.candidate_id_selection:
+            if not (
+                os.name == "nt" and self.manage_service and self.manage_model_server and self.verify_commit
+                and not self.allow_external_service and not self.allow_external_model_server
+            ):
+                raise ValueError("Clips Kitty candidate selection requires verified, managed Windows services.")
+            if (candidate_checkout is None or not candidate_checkout.is_absolute()
+                    or (self.repo_dir is not None and candidate_checkout.resolve() == self.repo_dir.resolve())):
+                raise ValueError("Clips Kitty candidate selection requires a separate absolute checkout path.")
+        elif candidate_checkout is not None:
+            raise ValueError("Clips Kitty candidate_id_repo_dir requires candidate_id_selection.")
         return self
 
 
