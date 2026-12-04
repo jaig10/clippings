@@ -1,0 +1,199 @@
+From c68edb0f87823045d96418fe4972ca1f0cbb5f3d Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Fri, 4 Dec 2026 19:50:48 +0530
+Subject: [PATCH] Bound QSV encoder concurrency for managed local VP9
+ preparation
+
+---
+ core/pipeline.py                      | 12 +++-
+ tests/test_windows_qsv_preparation.py | 83 +++++++++++++++++++++++++++
+ video/encoding.py                     | 26 +++++++--
+ 3 files changed, 114 insertions(+), 7 deletions(-)
+ create mode 100644 tests/test_windows_qsv_preparation.py
+
+diff --git a/core/pipeline.py b/core/pipeline.py
+index 1a18aa3..d3ca963 100644
+--- a/core/pipeline.py
++++ b/core/pipeline.py
+@@ -208,7 +208,7 @@ def _with_usable_model(llm_config: dict) -> dict:
+     return {**llm_config, "backend": f"ollama/{usable}"}
+ 
+ 
+-def convert_slow_source(video, config: dict) -> None:
++def convert_slow_source(video, config: dict, *, bounded_qsv: bool = False) -> None:
+     """One up-front H.264 conversion for a source that decodes slowly.
+ 
+     AV1, VP9 and H.265 (files added from the PC, old uploads, format
+@@ -222,7 +222,7 @@ def convert_slow_source(video, config: dict) -> None:
+ 
+     if source_codec(video.path) in SLOW_SOURCE_CODECS:
+         progress.emit(stage="converting source to H.264", video_id=video.video_id)
+-        ensure_h264_source(video.path, config)
++        ensure_h264_source(video.path, config, bounded_qsv=bounded_qsv)
+ 
+ 
+ def _whole_duration(path: Path) -> float:
+@@ -281,7 +281,13 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
+     print(f"      {video.title} ({video.duration:.0f}s) -> {video.path}")
+     progress.emit(stage="downloaded", video_id=video.video_id, title=video.title, duration=video.duration)
+ 
+-    convert_slow_source(video, config)
++    from video.encoding import bounded_qsv_preparation
++
++    bounded_qsv = bounded_qsv_preparation(
++        url, video.path, config,
++        managed_candidate_profile="CLIPS_STUDIO_CANDIDATE_ID_SOURCE_DURATION" in os.environ,
++    )
++    convert_slow_source(video, config, bounded_qsv=bounded_qsv)
+     whole = bool(config["clips"].get("whole"))
+     if whole:
+         config = {**config, "clips": {**config["clips"], "outro": False}}
+diff --git a/tests/test_windows_qsv_preparation.py b/tests/test_windows_qsv_preparation.py
+new file mode 100644
+index 0000000..8ce7c0d
+--- /dev/null
++++ b/tests/test_windows_qsv_preparation.py
+@@ -0,0 +1,83 @@
++from pathlib import Path
++import subprocess
++
++import pytest
++
++from video import encoding
++
++
++@pytest.mark.parametrize("profile,platform,url,suffix,clips,codec,encoder,expected_option", [
++    (True, "win32", "local:test", ".mp4", {}, "vp9", "qsv", True),
++    (False, "win32", "local:test", ".mp4", {}, "vp9", "qsv", False),
++    (True, "linux", "local:test", ".mp4", {}, "vp9", "qsv", False),
++    (True, "win32", "https://example.invalid", ".mp4", {}, "vp9", "qsv", False),
++    (True, "win32", "local:test", ".mkv", {}, "vp9", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {"vertical_live": True}, "vp9", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {"gaming": True}, "vp9", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {"sport": "football"}, "vp9", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {"podcast": True}, "vp9", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {"whole": True}, "vp9", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {"pipeline": "plugin"}, "vp9", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {}, "av1", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {}, "hevc", "qsv", False),
++    (True, "win32", "local:test", ".mp4", {}, "vp9", "cpu", False),
++])
++def test_only_managed_local_vp9_qsv_changes_arguments(
++    tmp_path, monkeypatch, profile, platform, url, suffix, clips, codec, encoder, expected_option,
++):
++    registered = tmp_path / "registered.mp4"
++    registered.write_bytes(b"registered source")
++    local = tmp_path / f"job{suffix}"
++    local.write_bytes(registered.read_bytes())
++    tmp = tmp_path / "job.h264.tmp.mp4"
++    cfg = {"clips": clips}
++    args = encoding._CANDIDATES["qsv"] if encoder == "qsv" else encoding.CPU_ARGS
++    calls = []
++
++    def fake_run(command, **kwargs):
++        calls.append(command)
++        Path(command[-1]).write_bytes(b"converted")
++        return subprocess.CompletedProcess(command, 0)
++
++    monkeypatch.setattr(encoding, "platform", platform)
++    monkeypatch.setattr(encoding, "source_codec", lambda path: codec)
++    monkeypatch.setattr(encoding, "ffmpeg", lambda: "ffmpeg.exe")
++    monkeypatch.setattr(encoding, "video_encoder_args", lambda config: args)
++    monkeypatch.setattr(encoding.subprocess, "run", fake_run)
++
++    eligible = encoding.bounded_qsv_preparation(url, local, cfg, managed_candidate_profile=profile)
++    assert encoding.ensure_h264_source(local, cfg, bounded_qsv=eligible)
++    expected = ["ffmpeg.exe", "-y", "-v", "error", "-hwaccel", "auto", "-i", str(local), *args]
++    if expected_option:
++        expected += ["-async_depth", "1"]
++    assert calls == [[*expected, "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(tmp)]]
++    assert not tmp.exists()
++    assert local.read_bytes() == b"converted"
++    assert registered.read_bytes() == b"registered source"
++    assert "-async_depth" not in args
++
++
++@pytest.mark.parametrize("interrupted", [False, True])
++def test_failed_conversion_preserves_input(tmp_path, monkeypatch, interrupted):
++    source = tmp_path / "job.mp4"
++    source.write_bytes(b"original job file")
++    temporary = tmp_path / "job.h264.tmp.mp4"
++    monkeypatch.setattr(encoding, "source_codec", lambda path: "vp9")
++    monkeypatch.setattr(encoding, "ffmpeg", lambda: "ffmpeg.exe")
++    monkeypatch.setattr(encoding, "video_encoder_args", lambda config: encoding._CANDIDATES["qsv"])
++
++    def fake_run(command, **kwargs):
++        Path(command[-1]).write_bytes(b"partial file")
++        if interrupted:
++            raise KeyboardInterrupt
++        return subprocess.CompletedProcess(command, 1)
++
++    monkeypatch.setattr(encoding.subprocess, "run", fake_run)
++    if interrupted:
++        with pytest.raises(KeyboardInterrupt):
++            encoding.ensure_h264_source(source, bounded_qsv=True)
++        assert temporary.read_bytes() == b"partial file"
++    else:
++        assert not encoding.ensure_h264_source(source, bounded_qsv=True)
++        assert not temporary.exists()
++    assert source.read_bytes() == b"original job file"
+diff --git a/video/encoding.py b/video/encoding.py
+index dfa1baa..148f1e9 100644
+--- a/video/encoding.py
++++ b/video/encoding.py
+@@ -16,7 +16,9 @@ Config: video.encoder in settings.yaml — "auto" (default) or force one of
+ "nvenc" / "amf" / "qsv" / "videotoolbox" / "cpu".
+ """
+ 
++from pathlib import Path
+ import subprocess
++from sys import platform
+ import threading
+ import uuid
+ 
+@@ -249,7 +251,22 @@ def source_probe(path) -> dict:
+         return {}
+ 
+ 
+-def ensure_h264_source(path, config: dict | None = None) -> bool:
++def bounded_qsv_preparation(url: str, path: Path, config: dict, *, managed_candidate_profile: bool) -> bool:
++    from core import modes
++
++    if not (
++        managed_candidate_profile and platform == "win32" and url.startswith("local:")
++        and path.suffix.lower() == ".mp4"
++    ):
++        return False
++    clips = config.get("clips", {})
++    return not (
++        modes.is_vertical_live(config) or modes.gaming_scoring(config) or modes.sport(config)
++        or clips.get("podcast") or clips.get("whole") or clips.get("pipeline")
++    )
++
++
++def ensure_h264_source(path, config: dict | None = None, *, bounded_qsv: bool = False) -> bool:
+     """Transcode an AV1/VP9 source to H.264 IN PLACE (same filename) before
+     the pipeline touches it. One decode + hardware-encode pass (a few
+     minutes) beats software-decoding the same file dozens of times — the
+@@ -259,8 +276,6 @@ def ensure_h264_source(path, config: dict | None = None) -> bool:
+     still arrive in any codec, so every source is guarded here.
+     Returns True if a transcode happened. Failure-safe: the original file
+     is kept untouched unless the new one fully succeeds."""
+-    from pathlib import Path
+-
+     p = Path(path)
+     codec = source_codec(p)
+     if codec not in SLOW_SOURCE_CODECS:
+@@ -269,8 +284,11 @@ def ensure_h264_source(path, config: dict | None = None) -> bool:
+     tmp = p.with_name(p.stem + ".h264.tmp.mp4")
+     # -pix_fmt yuv420p: 10-bit sources (HEVC main10, HDR phone video) are
+     # not accepted by h264_nvenc — normalize to 8-bit while we're here.
++    encoder = video_encoder_args(config)
++    if bounded_qsv and codec == "vp9" and encoder[:2] == ["-c:v", "h264_qsv"]:
++        encoder = [*encoder, "-async_depth", "1"]
+     base = [ffmpeg(), "-y", "-v", "error", *hwaccel_input_args(), "-i", str(p),
+-            *video_encoder_args(config), "-pix_fmt", "yuv420p"]
++            *encoder, "-pix_fmt", "yuv420p"]
+     # Copy audio when the container allows it; re-encode as the fallback.
+     for audio in (["-c:a", "copy"], ["-c:a", "aac", "-b:a", "192k"]):
+         try:

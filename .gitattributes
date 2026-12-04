@@ -2,3 +2,4 @@
 patches/openshorts-windows-cli.patch -text
 patches/openshorts-windows-cli-detail-spans.patch -text
 patches/clips-kitty-windows-candidate-ids.patch -text whitespace=-blank-at-eol,-blank-at-eof
+patches/clips-kitty-windows-qsv-preparation.patch -text whitespace=-blank-at-eol,-blank-at-eof

@@ -19,7 +19,7 @@ from .processes import ProcessCancelled, start_owned_process
 from .settings import candidate_config_path
 
 LOG = logging.getLogger("clippings.clips_kitty")
-CANDIDATE_ID_COMMIT = "90de0b3bfa015c9009f6243595854e705b9316d9"
+CANDIDATE_ID_COMMIT = "c68edb0f87823045d96418fe4972ca1f0cbb5f3d"
 CANDIDATE_ID_DURATION_ENV = "CLIPS_STUDIO_CANDIDATE_ID_SOURCE_DURATION"
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _CLOUD_KEYS = (
