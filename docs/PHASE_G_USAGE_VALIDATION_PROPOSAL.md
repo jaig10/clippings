@@ -19,6 +19,16 @@ Keep video paths, links, transcripts and any private notes in the local study re
 3. For each source, check which marked moments appeared in either engine's results and note strong unmarked moments. Log problems as **Technical** for failed jobs or invalid output, **Editorial** for moment selection, hooks or cut quality, and **UX** for workflow friction. Record the relevant clip timestamp or job evidence, how often the issue occurred, and its impact on the publication decision.
 4. Summarize technically valid outputs, publishable candidates, edits needed, and the most consequential problems by engine and source type. Recommend one next engineering priority and cite the observed evidence. If the results do not support a clear priority, identify the specific uncertainty to test next.
 
+### Study-only editorial dispositions
+
+Record these labels in the local study log or review notes. Optional in-app evaluations continue to use the accepted LLD contract and its existing states (`selected`, `rejected`, `maybe`). The study uses the existing database, API and UI. YouTube upload and publishing stay outside Phase G.
+
+| Disposition | Meaning |
+| --- | --- |
+| Publish | The owner considers the clip ready to publish as-is. This records an editorial judgment only. |
+| Needs edits | The owner sees potential and would make changes before publishing. |
+| Skip | The owner would pass on the clip. |
+
 ## Acceptance criteria
 
 - Complete three to five authorized sources across the planned mix. Record each selected source and both execution outcomes, with at least three same-source comparisons where both engines return playable output before claiming a two-engine editorial comparison.
