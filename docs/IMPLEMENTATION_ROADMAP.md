@@ -6,7 +6,7 @@
 **Last updated:** 2026-12-04  
 **Authoritative design:** `docs/HLD.md` v1.0.0 and `docs/LLD.md` v0.2.1  
 **Current accepted implementation:** Initial release accepted at commit `2f848848e654b40be87d50d1450ba9da32411ac2` (runtime baseline `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`).  
-**Next authorized work:** None automatically authorized; any future work on automatic evaluator calibration/inference, Phase F (SupoClip), publishing, or Analytics requires separate explicit scope and authorization.
+**Next authorized work:** Read-only Clips Kitty stage-timing diagnosis under Phase G. Any future implementation, automatic evaluator calibration/inference, Phase F (SupoClip), publishing, or Analytics requires separate scope and authorization.
 
 ---
 
@@ -95,6 +95,8 @@ The reviewer accepted the Phase E comparison and human-review core on 2026-12-03
 The reviewer accepted the native Windows provider qualification at `6415c4063e4621342e044fcb98dd66373367cce2`. The exact CPU profile passed the synthetic smoke on Windows Server 2022 and measured a post-qualification minimum of 3,932 MiB each for available physical memory and commit headroom before future model loads. Human references, caption verification, corpus freeze and held-out calibration remain separate gates. [Windows provider evidence](PHASE_E_WINDOWS_PROVIDER_EVIDENCE.md)
 
 The initial release was independently accepted on 2026-12-04 at commit `2f848848e654b40be87d50d1450ba9da32411ac2` (`ACCEPTED — INITIAL RELEASE COMPLETE`, based on tested runtime baseline `e59f27c7f0d5ac339c82ee277554bd2e426fd24e`, 92 passed tests, and native Windows E2E verification with SupoClip absent; LLD Criterion 17 remains deferred with Phase F, and automatic evaluator inference/scoring/ranking, SupoClip, YouTube publishing, and Analytics remain excluded). No further phase is automatically authorized. [Release integration evidence](RELEASE_INTEGRATION_EVIDENCE.md)
+
+The Phase G sports pilot at `72c527b2706dc30437b2e99090734395eeb60980` was accepted as limited Windows reliability evidence. The OpenShorts diagnostic at `388c0885f603c86ddac7c0a0309fa92faa568fd0` was accepted, then the replacement Windows port at app revision `4c224a712405095f3f2e1b1ffe20f4363b6a3afc` was accepted for the demonstrated G2 external-transcript path. The G2 local-ASR timeout remains recorded. The reviewer authorized a read-only Clips Kitty timing diagnosis and one unchanged-profile G2 diagnostic run only if the retained evidence is insufficient. Phase G editorial validation remains open. [Review determination](https://chatgpt.com/g/g-p-6a297519a878819192612590b9dcd619-youtube/c/6b126a16-5754-83ee-9345-96a22acaf751)
 
 Do not redo an accepted phase or reopen accepted architecture/design reviews unless new evidence exposes a material defect.
 
