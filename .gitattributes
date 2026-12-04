@@ -1,2 +1,3 @@
 # Runtime verifies the exact reviewed bytes on all checkouts.
 patches/openshorts-windows-cli.patch -text
+patches/openshorts-windows-cli-detail-spans.patch -text
