@@ -61,4 +61,21 @@ Eleven focused engine tests passed, including schema failures for unknown, missi
 
 The same-source external-transcript attempt used the application’s existing mode and a transcript saved by the local-ASR retry. It was blocked at preflight with 494.1 MiB available. A five-minute recovery window did not yield enough memory to launch it. The managed app and runner stopped, the provider and API ports stopped listening, and the run-scoped process check found no remaining media or engine processes.
 
-**Qualification remains open.** The runtime evidence verifies that the candidate-span contract resolves a source-bounded clip and reaches rendering. G2 still needs an exported file, FFprobe, full decode and playback before accepting the replacement pin. The branch retains the candidate and evidence for independent review. The accepted release pin remains on main.
+The initial submission was held for a full export. The authorized retry below used the same candidate revision.
+
+## Controlled external-transcript retry
+
+The controlled retry retained port `e0da345101a17072de566188f85ecf9b3142af5e`, the original G2 media bytes, CPU model, memory floor and 420-second deadline. Available RAM at runner preflight was 522.9 MiB. The saved G2 transcript contained 160 segments and the runner recorded its exact SHA-256 as `41d2a9ad6f11c5046f393c98d7d8cac4bf43f01238065a39d66a3ecb15a6dfdd`.
+
+| Stage | Result |
+| --- | --- |
+| Provider startup | 2.91 s |
+| Transcript | Existing external-transcript path loaded 160 segments and skipped ASR. The engine does not emit a separate transcript-loading duration. |
+| Scoring | 43.85 s in three completed model calls, 2,202 prompt and 115 completion tokens |
+| Detail | 28.50 s, 1,270 prompt and 66 completion tokens. Selected `window_001_1`, source span `5.33–34.82 s`. |
+| Input clip and reframe | Approximately 80 s between clip-processing and reframe-start log observations. Scene analysis reported 15 of 15 scenes in about 3 s after reframe preparation. Reframe reported 130.9 s and the complete render stage reported 211.05 s. |
+| Runner and output | `SUCCEEDED` in 322.30 s. The existing pipeline registered one `VALID` clip, 29.50 s, 1080×1920, H.264 video and AAC audio. |
+| Independent media checks | Fetched app-served bytes matched the registered SHA-256 `2b03220816c64b1a307945b090e10807346c32e1096922c41f686314660ee58c`. FFprobe and full FFmpeg video/audio decode each exited 0. Browser playback advanced from 9.2 to 17.9 s without a media error. |
+| Process cleanup | The launcher reported 0 active processes, 1,089.30 CPU seconds and 1,818.3 MiB peak job commit. Runner logs recorded cleanup for OpenShorts, FFprobe and decode. The managed instance stopped and no scoped media processes or API/provider listeners remained. |
+
+The G2 external-transcript qualification checks passed locally and are submitted for independent acceptance. The earlier G2 local-ASR run selected the same span and timed out before export. Startup still depends on the configured memory floor. This single OpenShorts clip does not establish a two-engine editorial comparison.
