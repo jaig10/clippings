@@ -38,7 +38,7 @@ engines:
     port: 8765
     expected_commit: "8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672"
     candidate_id_selection: false
-    candidate_id_repo_dir: null
+    candidate_id_repo_dir: null  # Uses the derived checkout's config/settings.yaml.
     verify_commit: true
     manage_service: true
     allow_external_service: false

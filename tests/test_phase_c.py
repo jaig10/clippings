@@ -630,6 +630,7 @@ def test_candidate_settings_select_only_derived_checkout_and_gate_existing_snaps
         {"manage_model_server": False},
         {"allow_external_service": True},
         {"allow_external_model_server": True},
+        {"config_path": base_repo / "config" / "settings.yaml"},
     ):
         config = dict(common, candidate_id_selection=True, candidate_id_repo_dir=derived_repo)
         with pytest.raises(ValidationError):
@@ -656,6 +657,15 @@ def test_candidate_settings_select_only_derived_checkout_and_gate_existing_snaps
     assert candidate["expected_commit"] == CANDIDATE_ID_COMMIT
     assert candidate["repo_dir"] == str(derived_repo)
     assert candidate["config_path"] == str(derived_repo / "config" / "settings.yaml")
+    config_path = derived_repo / "config" / "settings.yaml"
+    settings.engines.clips_kitty.config_path = config_path
+    assert build_clips_kitty_snapshot(settings, CANDIDATE_ID_COMMIT)["config_path"] == str(config_path)
+    settings.engines.clips_kitty.config_path = base_repo / "config" / "settings.yaml"
+    with pytest.raises(IntakeError, match="config/settings.yaml"):
+        verify_clips_kitty_settings(settings)
+    with pytest.raises(IntakeError, match="config/settings.yaml"):
+        build_clips_kitty_snapshot(settings, CANDIDATE_ID_COMMIT)
+    settings.engines.clips_kitty.config_path = None
 
     subprocess.run(["git", "-C", str(derived_repo), "init", "-q"], check=True)
     subprocess.run(["git", "-C", str(derived_repo), "add", "."], check=True)

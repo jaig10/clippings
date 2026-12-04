@@ -16,9 +16,10 @@ from .diagnostics import IntakeError
 from .intake import local_absolute
 from .jobs import json_value, utc_stamp
 from .processes import ProcessCancelled, start_owned_process
+from .settings import candidate_config_path
 
 LOG = logging.getLogger("clippings.clips_kitty")
-CANDIDATE_ID_COMMIT = "da6c0b64056133236104c42b86320319bf917833"
+CANDIDATE_ID_COMMIT = "90de0b3bfa015c9009f6243595854e705b9316d9"
 CANDIDATE_ID_DURATION_ENV = "CLIPS_STUDIO_CANDIDATE_ID_SOURCE_DURATION"
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _CLOUD_KEYS = (
@@ -106,7 +107,7 @@ def verify_clips_kitty_settings(settings) -> str:
             raise IntakeError("UNAVAILABLE", "Clips Kitty checkout or Python interpreter is not configured.", 422)
         if not local_absolute(cfg.python_path) or not cfg.python_path.is_file():
             raise IntakeError("UNAVAILABLE", "Clips Kitty Python interpreter is unavailable.", 422)
-        config_file = cfg.config_path or (repo_dir / "config" / "settings.yaml")
+        config_file = _effective_config(cfg, repo_dir)
         if not local_absolute(config_file) or not config_file.is_file():
             raise IntakeError("UNAVAILABLE", "Clips Kitty configuration file was not found.", 422)
         verified_commit = _verify_checkout_commit(repo_dir, expected_commit, cfg.verify_commit)
@@ -133,10 +134,23 @@ def _effective_checkout(cfg) -> tuple[Path | None, str]:
     return cfg.repo_dir, cfg.expected_commit
 
 
+def _effective_config(cfg, repo_dir: Path | None) -> Path | None:
+    if cfg.candidate_id_selection:
+        return _pinned_candidate_config(repo_dir, cfg.config_path)
+    return cfg.config_path or (repo_dir / "config" / "settings.yaml" if repo_dir else None)
+
+
+def _pinned_candidate_config(repo_dir: Path | None, explicit: Path | None) -> Path:
+    try:
+        return candidate_config_path(repo_dir, explicit)
+    except ValueError as exc:
+        raise IntakeError("UNAVAILABLE", str(exc), 422) from exc
+
+
 def build_clips_kitty_snapshot(settings, verified_commit: str) -> dict:
     cfg = settings.engines.clips_kitty
     repo_dir, expected_commit = _effective_checkout(cfg)
-    config_file = cfg.config_path or (repo_dir / "config" / "settings.yaml" if repo_dir else None)
+    config_file = _effective_config(cfg, repo_dir)
     return {
         "expected_commit": expected_commit,
         "candidate_id_selection": cfg.candidate_id_selection,
@@ -316,6 +330,7 @@ def produce_clips_kitty(
         raise IntakeError("STORAGE_ERROR", "Registered source file is unavailable.", 500)
 
     source_duration = None
+    config_path = snapshot["config_path"]
     if candidate_id_selection:
         if not (
             os.name == "nt" and snapshot["manage_service"] and snapshot["manage_model_server"]
@@ -324,6 +339,9 @@ def produce_clips_kitty(
             and snapshot["expected_commit"] == snapshot["verified_commit"] == CANDIDATE_ID_COMMIT
         ):
             raise IntakeError("UNAVAILABLE", "Clips Kitty candidate selection snapshot is inconsistent.", 422)
+        if not config_path:
+            raise IntakeError("UNAVAILABLE", "Clips Kitty candidate selection snapshot lacks a config path.", 422)
+        config_path = str(_pinned_candidate_config(Path(snapshot["repo_dir"]), Path(config_path)))
         source_duration = source.get("duration_seconds")
         if (source_file.suffix.lower() != ".mp4" or type(source_duration) not in (int, float)
                 or not math.isfinite(source_duration) or source_duration <= 0):
@@ -439,7 +457,7 @@ def produce_clips_kitty(
                 snapshot["python_path"],
                 "main.py",
                 "--config",
-                snapshot["config_path"],
+                config_path,
                 "serve",
                 "--host",
                 host,

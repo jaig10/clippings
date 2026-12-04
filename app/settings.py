@@ -70,6 +70,18 @@ class RuntimeSettings(Section):
         return self
 
 
+def candidate_config_path(checkout: Path | None, explicit: Path | None = None) -> Path:
+    if checkout is None or not checkout.is_absolute():
+        raise ValueError("Clips Kitty candidate selection requires a separate absolute checkout path.")
+    try:
+        expected = checkout.resolve() / "config" / "settings.yaml"
+        if expected.resolve() == expected and (explicit is None or explicit.resolve() == expected):
+            return expected
+    except (RuntimeError, OSError) as exc:
+        raise ValueError("Could not resolve the Clips Kitty candidate checkout config.") from exc
+    raise ValueError("Clips Kitty candidate selection requires config/settings.yaml in its derived checkout.")
+
+
 class ClipsKittySettings(Section):
     enabled: bool = False
     host: Literal["127.0.0.1"] = "127.0.0.1"
@@ -119,6 +131,7 @@ class ClipsKittySettings(Section):
             if (candidate_checkout is None or not candidate_checkout.is_absolute()
                     or (self.repo_dir is not None and candidate_checkout.resolve() == self.repo_dir.resolve())):
                 raise ValueError("Clips Kitty candidate selection requires a separate absolute checkout path.")
+            candidate_config_path(candidate_checkout, self.config_path)
         elif candidate_checkout is not None:
             raise ValueError("Clips Kitty candidate_id_repo_dir requires candidate_id_selection.")
         return self

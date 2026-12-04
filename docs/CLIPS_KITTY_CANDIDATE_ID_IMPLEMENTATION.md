@@ -7,11 +7,11 @@
 | Artifact | Identity |
 | --- | --- |
 | Upstream base | `8a2e6114c3fc1d0f8b7285596db1bba8c6d1a672` |
-| Patch SHA-256 | `3456c377c60490353570caa5adbff1e0492c05f893c5d156283db292b0d4aca9` |
-| Derived engine commit | `da6c0b64056133236104c42b86320319bf917833` |
-| Derived engine tree | `18e93f6c986416994aefe731cd4ffa4f5efc90f6` |
+| Patch SHA-256 | `92273036e938322f6183bc399c297ac53e0ec173c7484da0d6bcbb27dc0b3fd7` |
+| Derived engine commit | `90de0b3bfa015c9009f6243595854e705b9316d9` |
+| Derived engine tree | `cc4e060c958c0a90c5f9dc5f1d1090e9d20abc1b` |
 
-Verified the [checked-in patch](../patches/clips-kitty-windows-candidate-ids.patch) from the unmodified upstream checkout into a fresh D: clone. The resulting revision and tree matched the table and the working tree was clean. Use the following commands to recreate the verified checkout. Set the managed Clips Kitty settings `candidate_id_selection: true` and `candidate_id_repo_dir` to that distinct checkout only for the opt-in. The legacy settings still use their existing checkout and pin. Keep the existing local llama.cpp bridge, CPU llama.cpp process and Qwen 2.5 0.5B GGUF for the G2 run.
+Verified the [checked-in patch](../patches/clips-kitty-windows-candidate-ids.patch) from the unmodified upstream checkout into a fresh D: clone. The resulting revision and tree matched the table and the working tree was clean. Use the following commands to recreate the verified checkout. Set the managed Clips Kitty settings `candidate_id_selection: true` and `candidate_id_repo_dir` to that distinct checkout only for the opt-in. The opt-in uses the derived checkout's tracked `config/settings.yaml`. The patch carries forward the established local G2 settings, with isolated storage supplied by the Runner. Settings validation, settings verification, snapshot construction and launch validate the checkout binding. The legacy settings retain their existing config override behavior. Keep the existing local llama.cpp bridge, CPU llama.cpp process and Qwen 2.5 0.5B GGUF for the G2 run.
 
 ~~~powershell
 $upstream = 'D:/ai/phase1-clippings-20261201/clips-studio'
@@ -36,11 +36,11 @@ $env:CLIPPINGS_TEST_FFMPEG = "$ff/ffmpeg.exe"
 $env:CLIPPINGS_TEST_FFPROBE = "$ff/ffprobe.exe"
 $env:PYTHONNOUSERSITE = '1'
 $env:PYTHONPATH = 'D:/ai/clippings/.venv/Lib/site-packages'
-& "$tools/cpython-3.11.18-windows-x86_64-none/python.exe" -m pytest tests/test_clips_kitty_selection_bridge.py tests/test_phase_c.py tests/test_phase_e.py -q --basetemp D:/ai/cktests-final
+& "$tools/cpython-3.11.18-windows-x86_64-none/python.exe" -m pytest tests/test_clips_kitty_selection_bridge.py tests/test_phase_c.py tests/test_phase_e.py -q --basetemp D:/ai/cktests-config-gate
 
 Set-Location -LiteralPath $candidate
 $env:PYTHONPATH = 'D:/ai/phase1-clippings-20261201/kitty-env/Lib/site-packages;D:/ai/clippings/.venv/Lib/site-packages'
-& "$tools/cpython-3.13.5-windows-x86_64-none/python.exe" -m pytest -o addopts='' -q tests/test_windows_candidate_selection.py tests/test_selection_fusion.py --basetemp D:/ai/ckengine-1204
+& "$tools/cpython-3.13.5-windows-x86_64-none/python.exe" -m pytest -o addopts='' -q tests/test_windows_candidate_selection.py tests/test_selection_fusion.py --basetemp D:/ai/ckengine-gate
 ~~~
 
 | Suite | Outcome |
@@ -48,7 +48,7 @@ $env:PYTHONPATH = 'D:/ai/phase1-clippings-20261201/kitty-env/Lib/site-packages;D
 | App bridge, adapter, legacy lifecycle and Phase E modes | 31 passed. This includes legacy snapshot behavior, pin and dirty-tree rejection, strict schema and response metadata, stalled and trickling socket deadlines, managed cancellation during an active structured request, and existing fallback-mode coverage. |
 | Patched engine selection and fusion | 32 passed, including all 13 prototype resolver behaviors, additional response checks, deterministic transcript coverage, over-budget failure before provider use, one-attempt failure on truncation, exact neutral candidate fields and timestamps, and the existing fusion/threshold behavior. |
 
-The cancellation fixture first confirmed the provider had received the schema-constrained request and then held its response open. The app recorded `CANCELLED`, the fake engine received the cancellation request, and all three owned stages reported zero active processes. The engine, bridge and model listener ports were checked after shutdown. The legacy lifecycle fixture ran through FFprobe and full FFmpeg decode on synthetic media. An earlier app test invocation with a deeper pytest directory hit Windows path-length failures in fixture finalization. The same suites passed with the shorter D: test base. Raw receipts and test logs remain under `D:/ai/cktests-final` and `D:/ai/phase-g-20261204/kitty-candidate-id-implementation-evidence`.
+The cancellation fixture first confirmed the provider had received the schema-constrained request and then held its response open. The app recorded `CANCELLED`, the fake engine received the cancellation request, and all three owned stages reported zero active processes. The engine, bridge and model listener ports were checked after shutdown. The legacy lifecycle fixture ran through FFprobe and full FFmpeg decode on synthetic media. An earlier app test invocation with a deeper pytest directory hit Windows path-length failures in fixture finalization. The same suites passed with the shorter D: test base. Raw receipts and test logs remain under `D:/ai/cktests-config-gate` and `D:/ai/phase-g-20261204/kitty-candidate-id-implementation-evidence`.
 
 ## Remaining validation
 

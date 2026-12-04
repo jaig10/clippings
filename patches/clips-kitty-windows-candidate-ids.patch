@@ -1,4 +1,4 @@
-From da6c0b64056133236104c42b86320319bf917833 Mon Sep 17 00:00:00 2001
+From 90de0b3bfa015c9009f6243595854e705b9316d9 Mon Sep 17 00:00:00 2001
 From: Codex <codex@openai.com>
 Date: Fri, 4 Dec 2026 19:18:48 +0530
 Subject: [PATCH] Add bounded Windows transcript candidate selection
@@ -7,11 +7,12 @@ Subject: [PATCH] Add bounded Windows transcript candidate selection
  analysis/candidate_selection.py           | 149 ++++++++++++++++++++++
  analysis/fusion.py                        |  17 +++
  analysis/highlights.py                    |   4 +
+ config/settings.yaml                      |  14 +-
  core/pipeline.py                          |  11 ++
  llm/ollama_backend.py                     |  26 ++++
  llm/selection_http.py                     |  58 +++++++++
  tests/test_windows_candidate_selection.py | 113 ++++++++++++++++
- 7 files changed, 378 insertions(+)
+ 8 files changed, 385 insertions(+), 7 deletions(-)
  create mode 100644 analysis/candidate_selection.py
  create mode 100644 llm/selection_http.py
  create mode 100644 tests/test_windows_candidate_selection.py
@@ -243,6 +244,63 @@ index 709256a..1b8e829 100644
      if not segments:
          return [], []
  
+diff --git a/config/settings.yaml b/config/settings.yaml
+index 4b3381f..440b000 100644
+--- a/config/settings.yaml
++++ b/config/settings.yaml
+@@ -2,7 +2,7 @@
+ #   QUICK SETUP — edit these lines, ignore everything below
+ # ==============================================================
+ 
+-model: gemma:7b        # your AI model (see: python main.py models)
++model: phase1-local
+ channel: ""            # your channel, e.g. "@YourHandle"
+ 
+ content_language: auto # language of the streams you clip: auto = detect per
+@@ -42,13 +42,13 @@ llm:
+   # nothing is downloaded until you ask.
+   translation_model: ""
+   temperature: 0.4
+-  num_ctx: 8192          # context window; raise for models that support more
++  num_ctx: 4096          # context window; raise for models that support more
+   ollama_host: http://localhost:11434
+ 
+ whisper:
+-  model: auto           # auto = large-v3-turbo on GPU, small on CPU. Or force:
++  model: tiny
+                         # tiny / base / small / medium / large-v3 / large-v3-turbo
+-  device: auto          # cuda if available, else cpu
++  device: cpu
+ 
+ # Where transcription runs. "local" is Whisper on this PC (the settings above),
+ # the default. Or send the audio, on YOUR OWN API key, to a provider that
+@@ -58,7 +58,7 @@ transcription:
+   model: ""
+ 
+ clips:
+-  min_score: 55         # discard candidates scored below this (0-100).
++  min_score: 0
+                         # Higher = fewer, better clips. Kept generous on
+                         # purpose: creators pick what to post — a ~2h stream
+                         # should yield ~50 clips to choose from.
+@@ -119,7 +119,7 @@ video:
+   encoder: auto          # auto = first working GPU encoder (NVIDIA nvenc /
+                          # AMD amf / Intel qsv), else CPU. Or force one:
+                          # "nvenc" / "amf" / "qsv" / "cpu"
+-  parallel_renders: 3    # clips rendered at once (one's GPU tracking overlaps
++  parallel_renders: 1
+                          # another's NVENC encode). Sized for ~6 CPU cores /
+                          # 16GB RAM; raise only with more RAM + spare VRAM.
+ 
+@@ -127,7 +127,7 @@ tracking:
+   detector: yolov8n-pose.pt  # pose model: head keypoints (nose/eyes/ears) give
+                              # head-priority framing even when no face is
+                              # visible. Auto-downloaded by ultralytics.
+-  sample_fps: 8          # detection sampling rate (higher = tighter tracking)
++  sample_fps: 1
+ 
+ upload:
+   # Both keys belong to the command-line daemon (`python main.py upload`).
 diff --git a/core/pipeline.py b/core/pipeline.py
 index b3bd6da..1a18aa3 100644
 --- a/core/pipeline.py
