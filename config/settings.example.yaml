@@ -1,7 +1,7 @@
 app:
   host: "127.0.0.1"
   port: 8080
-  data_dir: D:/youtube-clippings/data
+  # data_dir: /absolute/local/data  # Defaults to the platform application data directory.
   log_level: INFO
 storage:
   allowed_import_roots: []
@@ -15,8 +15,8 @@ uploads:
   stream_to_data_tmp: true
   spool_directory: null  # Defaults to <data_dir>/tmp
 media:
-  ffmpeg_path: D:/tools/ffmpeg/bin/ffmpeg.exe
-  ffprobe_path: D:/tools/ffmpeg/bin/ffprobe.exe
+  # ffmpeg_path: /absolute/path/to/ffmpeg  # Uses PATH on macOS and Linux.
+  # ffprobe_path: /absolute/path/to/ffprobe  # Uses PATH on macOS and Linux.
   yt_dlp_path: null  # Optional for YouTube ingestion, e.g. D:/ai/phase1-clippings-20261201/open-env/Scripts/yt-dlp.exe
   allowed_extensions: [mp4, mov, mkv, webm]
   probe_timeout_seconds: 30

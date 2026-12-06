@@ -1,0 +1,57 @@
+name: Native portability smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - tests/**
+      - pyproject.toml
+      - config/settings.example.yaml
+      - .github/workflows/portability-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Core on ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg when missing
+        shell: bash
+        run: |
+          if command -v ffmpeg && command -v ffprobe; then
+            exit 0
+          fi
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            brew install ffmpeg
+          else
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+      - name: Install app and test dependencies
+        run: python -m pip install ".[test]"
+      - name: Verify native runtime and test generated media
+        shell: bash
+        run: |
+          export CLIPPINGS_TEST_FFMPEG="$(command -v ffmpeg)"
+          export CLIPPINGS_TEST_FFPROBE="$(command -v ffprobe)"
+          test -x "$CLIPPINGS_TEST_FFMPEG"
+          test -x "$CLIPPINGS_TEST_FFPROBE"
+          python -c 'import platform; print(platform.platform(), platform.machine())'
+          python -m pytest -q -rs tests/test_platform_runtime.py tests/test_phase_a.py tests/test_phase_b.py tests/test_clips_kitty_selection_bridge.py

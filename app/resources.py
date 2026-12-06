@@ -32,6 +32,13 @@ def available_memory_bytes():
             for line in info:
                 if line.startswith("MemAvailable:"):
                     return int(line.split()[1]) * 1024
+    if sys.platform == "darwin":
+        try:
+            import psutil
+
+            return psutil.virtual_memory().available
+        except (ImportError, OSError) as exc:
+            raise OSError("Available physical memory could not be measured on macOS.") from exc
     raise OSError("Available physical memory could not be measured on this host.")
 
 

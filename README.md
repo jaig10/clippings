@@ -12,6 +12,10 @@ Local-first Python/FastAPI modular monolith for processing long-form videos acro
 - **Phase A:** Accepted at `45f42cb`. [Verification evidence](docs/PHASE_A_EVIDENCE.md)
 - **Phase B:** Durable fixture jobs, Runner, and common clip validation ready for independent review. [Verification evidence](docs/PHASE_B_EVIDENCE.md)
 
+## Native runtime portability
+
+The shared runtime accepts native Python, FFmpeg and FFprobe on Windows, macOS and Linux. On macOS and Linux, install FFmpeg and FFprobe on PATH, then run `python -m pip install '.[test]'` and `python -m app` from an isolated Python environment. Use `python -m app.runner` in a second terminal for configured jobs. Explicit storage and executable paths can be set in the example configuration. Engine availability depends on the separately qualified host profile. See the [portability plan](docs/PORTABILITY_PLAN.md).
+
 ## Run Phase A on Windows
 
 Use Python 3.11 or later and an installed FFprobe. In PowerShell from the checkout:

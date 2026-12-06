@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import sys
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -13,10 +15,28 @@ class Section(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _default_data_dir() -> Path:
+    if os.name == "nt":
+        return Path("D:/youtube-clippings/data")
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "YouTube Clippings"
+    data_home = Path(os.environ.get("XDG_DATA_HOME", ""))
+    if not data_home.is_absolute():
+        data_home = Path.home() / ".local" / "share"
+    return data_home / "youtube-clippings"
+
+
+def _default_media_tool(name: str) -> Path:
+    if os.name == "nt":
+        return Path("D:/tools/ffmpeg/bin") / f"{name}.exe"
+    found = shutil.which(name)
+    return Path(found).absolute() if found else Path("/usr/bin") / name
+
+
 class AppSettings(Section):
     host: Literal["127.0.0.1"] = "127.0.0.1"
     port: int = Field(default=8080, ge=1, le=65535)
-    data_dir: Path = Path("D:/youtube-clippings/data")
+    data_dir: Path = Field(default_factory=_default_data_dir)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
 
@@ -36,8 +56,8 @@ class UploadSettings(Section):
 
 
 class MediaSettings(Section):
-    ffmpeg_path: Path = Path("D:/tools/ffmpeg/bin/ffmpeg.exe")
-    ffprobe_path: Path = Path("D:/tools/ffmpeg/bin/ffprobe.exe")
+    ffmpeg_path: Path = Field(default_factory=lambda: _default_media_tool("ffmpeg"))
+    ffprobe_path: Path = Field(default_factory=lambda: _default_media_tool("ffprobe"))
     yt_dlp_path: Path | None = None
     allowed_extensions: set[Literal["mp4", "mov", "mkv", "webm"]] = Field(
         default_factory=lambda: {"mp4", "mov", "mkv", "webm"}, min_length=1
